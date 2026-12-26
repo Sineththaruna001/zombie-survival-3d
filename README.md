@@ -40,7 +40,8 @@ Kills within 3 seconds of each other build a combo, which multiplies points by u
 ## Waves and enemies
 
 A wave ends when every zombie in it is dead. After a 6 second break the next, bigger one starts.
-Special attacks are announced by the zombie blinking orange.
+Zombies hurt you only when a swing lands, so step back or dash when one raises its arm. Runners have no
+arms and leap at you instead. Special attacks are announced by the zombie blinking orange.
 
 | Enemy | From wave | Behaviour |
 |---|---|---|

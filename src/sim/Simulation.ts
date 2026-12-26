@@ -49,6 +49,10 @@ export interface Zombie extends Point {
   attack: "charge" | "volley";
   chargeMs: number;
   stunMs: number;
+  /** Time left in the current swing at the player. */
+  swingMs: number;
+  /** Time until the next swing. */
+  restMs: number;
 }
 
 /** Thrown by spitters and the boss. Cover stops it. */
@@ -117,9 +121,14 @@ export type GameEvent =
   /** `damage` is 0 when a nuke did it. */
   | { type: "kill"; zombie: Zombie; damage: number }
   | { type: "combo"; count: number }
-  | { type: "hurt" }
+  | { type: "swing" }
+  /** `angle` is the direction the hit came in. */
+  | { type: "hurt"; x: number; y: number; angle: number }
   | { type: "reload" }
   | { type: "gameOver"; isRecord: boolean };
+
+/** Part of its walking speed a zombie keeps while swinging. */
+const SWING_STEP = 0.6;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -320,7 +329,9 @@ export class Simulation {
       windupMs: 0,
       attack: "charge",
       chargeMs: 0,
-      stunMs: 0
+      stunMs: 0,
+      swingMs: 0,
+      restMs: 0
     };
     this.zombies.push(zombie);
     return zombie;
@@ -517,7 +528,7 @@ export class Simulation {
     for (const other of this.zombies) {
       if (reaches(other, other.stats.radius)) this.damageZombie(other, EXPLODER.zombieDamage, other);
     }
-    if (reaches(this.player, 0)) this.hurtPlayer(EXPLODER.playerDamage);
+    if (reaches(this.player, 0)) this.hurtPlayer(EXPLODER.playerDamage, this.angleToPlayer(zombie));
   }
 
   private removeZombie(zombie: Zombie): void {
@@ -566,17 +577,43 @@ export class Simulation {
     for (const zombie of this.zombies) {
       if (zombie.health <= 0) continue;
       zombie.flashMs = Math.max(0, zombie.flashMs - deltaMs);
-      if (!this.act(zombie, deltaMs)) this.chase(zombie, deltaMs);
+      if (!this.swing(zombie, deltaMs) && !this.act(zombie, deltaMs)) this.chase(zombie, deltaMs);
       if (this.isOver) return;
     }
     this.separateZombies();
+  }
 
-    for (const zombie of this.zombies) {
-      if (zombie.stats.damage === 0) continue;
-      const distance = Math.hypot(player.x - zombie.x, player.y - zombie.y);
-      if (distance < zombie.stats.radius + PLAYER.radius) this.hurtPlayer(zombie.stats.damage);
-      if (this.isOver) return;
+  /** Whether the zombie could hit the player from where it stands. */
+  private canReach(zombie: Zombie, reach: number): boolean {
+    const touching = zombie.stats.radius + PLAYER.radius;
+    const distance = this.distanceToPlayer(zombie);
+    return distance <= touching || (distance <= touching + reach && this.cover.isClear(zombie, this.player));
+  }
+
+  /** Swings at a player in reach. Returns true while the zombie is busy with it. */
+  private swing(zombie: Zombie, deltaMs: number): boolean {
+    const { melee, damage } = zombie.stats;
+    if (!melee) return false;
+    if (zombie.swingMs === 0) {
+      zombie.restMs = Math.max(0, zombie.restMs - deltaMs);
+      const busy = zombie.windupMs > 0 || zombie.chargeMs > 0 || zombie.stunMs > 0;
+      // The boss prefers its special attack when that is ready.
+      if (busy || zombie.restMs > 0 || (zombie.kind === "boss" && zombie.attackMs === 0)) return false;
+      if (!this.canReach(zombie, melee.reach * 0.4)) return false;
+      zombie.swingMs = melee.hitMs + melee.recoverMs;
+      this.events.push({ type: "swing" });
     }
+    if (zombie.kind === "boss") zombie.attackMs = Math.max(0, zombie.attackMs - deltaMs);
+    const wasRaised = zombie.swingMs > melee.recoverMs;
+    zombie.swingMs = Math.max(0, zombie.swingMs - deltaMs);
+    if (wasRaised) {
+      // Steps after the player until the hit lands.
+      this.chase(zombie, deltaMs * SWING_STEP);
+      zombie.angle = this.angleToPlayer(zombie);
+      if (zombie.swingMs <= melee.recoverMs && this.canReach(zombie, melee.reach)) this.hurtPlayer(damage, zombie.angle);
+    }
+    if (zombie.swingMs === 0) zombie.restMs = melee.cooldownMs;
+    return true;
   }
 
   /** Walks towards the player, around any cover in the way. */
@@ -586,7 +623,10 @@ export class Simulation {
     const distance = Math.hypot(player.x - zombie.x, player.y - zombie.y);
     // Stop once touching, so zombies surround the player instead of standing on them.
     const reach = (radius + PLAYER.radius) * 0.8;
-    if (distance <= reach) return;
+    if (distance <= reach) {
+      zombie.angle = this.angleToPlayer(zombie);
+      return;
+    }
     const goal = (zombie.kind === "boss" ? this.bossField : this.field).next(zombie, radius);
     const dx = goal.x - zombie.x;
     const dy = goal.y - zombie.y;
@@ -660,6 +700,7 @@ export class Simulation {
       boss.x += Math.cos(boss.angle) * step;
       boss.y += Math.sin(boss.angle) * step;
       boss.chargeMs = Math.max(0, boss.chargeMs - deltaMs);
+      if (this.distanceToPlayer(boss) < radius + PLAYER.radius) this.hurtPlayer(boss.stats.damage, boss.angle);
       const atEdge =
         boss.x < radius || boss.y < radius || boss.x > WORLD.width - radius || boss.y > WORLD.height - radius;
       if (this.cover.pushOut(boss, radius) || atEdge) {
@@ -708,7 +749,7 @@ export class Simulation {
       // Dashing goes through it, and it flies under a jump.
       const avoided = player.dashMs > 0 || jumpHeight(player) >= JUMP.clearHeight;
       if (t !== null && t <= (wall ?? 1) && !avoided) {
-        this.hurtPlayer(SPIT.damage);
+        this.hurtPlayer(SPIT.damage, spit.angle);
         return false;
       }
       if (wall !== null) return false;
@@ -750,12 +791,12 @@ export class Simulation {
     }
   }
 
-  private hurtPlayer(damage: number): void {
+  private hurtPlayer(damage: number, angle: number): void {
     const { player } = this;
     if (player.invulnerableMs > 0 || player.dashMs > 0) return;
     player.health = Math.max(0, player.health - damage);
     player.invulnerableMs = PLAYER.invulnerabilityMs;
-    this.events.push({ type: "hurt" });
+    this.events.push({ type: "hurt", x: player.x, y: player.y, angle });
     if (player.health === 0) {
       this.isOver = true;
       this.events.push({ type: "gameOver", isRecord: this.score.finish() });

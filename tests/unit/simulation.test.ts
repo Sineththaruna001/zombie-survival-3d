@@ -84,11 +84,39 @@ describe("shooting", () => {
 describe("zombies", () => {
   it("chase and hurt the player, with a pause between hits", () => {
     const sim = newRun();
+    const { hitMs, recoverMs, cooldownMs } = ZOMBIES.walker.melee!;
     sim.addZombie("walker", sim.player.x - 33, sim.player.y);
-    run(sim, 500);
+    // Touching is harmless until the swing lands.
+    const start = run(sim, hitMs - 50);
+    expect(start.filter((e) => e.type === "swing")).toHaveLength(1);
+    expect(sim.player.health).toBe(100);
+    run(sim, 100);
     expect(sim.player.health).toBe(90);
-    run(sim, 300);
+    run(sim, recoverMs + cooldownMs);
+    expect(sim.player.health).toBe(90);
+    run(sim, hitMs + 50);
     expect(sim.player.health).toBe(80);
+  });
+
+  it("miss a player who steps away or dies before the swing lands", () => {
+    for (const kind of ["walker", "runner", "brute", "spitter", "boss"] as const) {
+      const { hitMs, recoverMs } = ZOMBIES[kind].melee!;
+      const sim = newRun();
+      const zombie = sim.addZombie(kind, sim.player.x - ZOMBIES[kind].radius - PLAYER.radius, sim.player.y);
+      zombie.attackMs = 60_000;
+      run(sim, 50);
+      expect(zombie.swingMs, kind).toBeGreaterThan(0);
+      run(sim, hitMs, { moveX: 1 });
+      expect(zombie.swingMs, kind).toBeLessThanOrEqual(recoverMs);
+      expect(sim.player.health, kind).toBe(100);
+    }
+    const sim = newRun();
+    const zombie = sim.addZombie("walker", sim.player.x - 33, sim.player.y);
+    run(sim, 100);
+    zombie.health = 0;
+    sim.zombies = [];
+    run(sim, 500);
+    expect(sim.player.health).toBe(100);
   });
 
   it("do not stack on each other, even from the same spot", () => {

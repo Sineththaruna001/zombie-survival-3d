@@ -4,7 +4,7 @@ import { readStorage, writeStorage } from "./storage";
 
 export type SoundName =
   | "pistol" | "shotgun" | "smg" | "rifle"
-  | "hit" | "kill" | "hurt" | "reload" | "switch" | "dash" | "jump" | "land"
+  | "hit" | "kill" | "hurt" | "swing" | "reload" | "switch" | "dash" | "jump" | "land"
   | "pickup" | "nuke" | "waveStart" | "waveCleared"
   | "impact" | "spit" | "charge" | "explosion" | "combo" | "heartbeat" | "gameOver" | "click";
 
@@ -85,7 +85,13 @@ export class Sfx {
         this.tone(context, "sawtooth", 130, 38, 0.24, 0.1);
         break;
       case "hurt":
-        this.tone(context, "sawtooth", 260, 90, 0.2, 0.16);
+        // A thud, then a cry.
+        this.burst(context, 0.1, 0.3, 380);
+        this.tone(context, "sine", 130, 45, 0.14, 0.3);
+        this.tone(context, "sawtooth", 260, 90, 0.2, 0.12);
+        break;
+      case "swing":
+        this.burst(context, 0.16, 0.06, 900);
         break;
       case "reload":
         this.tone(context, "square", 520, 780, 0.05, 0.05);

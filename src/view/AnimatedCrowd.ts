@@ -14,6 +14,13 @@ interface Clip {
   seconds: number;
 }
 
+/** An earlier pose that is still fading out. `left` goes from 1 to 0. */
+export interface Pose {
+  clip: string;
+  progress: number;
+  left: number;
+}
+
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 skinIndex;
 attribute vec4 skinWeight;
@@ -102,13 +109,26 @@ export class AnimatedCrowd {
   }
 
   /** `progress` runs from 0 at the start of the clip to 1 at the end. */
-  add(matrix: THREE.Matrix4, clip: string, progress: number, tint: THREE.Color, tintAmount: number): void {
+  add(
+    matrix: THREE.Matrix4,
+    clip: string,
+    progress: number,
+    tint: THREE.Color,
+    tintAmount: number,
+    before?: Pose
+  ): void {
     const slot = this.mesh.count;
     if (slot >= this.capacity) return;
     const { firstRow, steps } = this.clip(clip);
     const frame = Math.min(1, Math.max(0, progress)) * steps;
-    const from = Math.min(steps - 1, Math.floor(frame));
-    this.frames.setXYZ(slot, firstRow + from, firstRow + from + 1, frame - from);
+    if (before && before.left > 0) {
+      const old = this.clip(before.clip);
+      const oldFrame = old.firstRow + Math.round(Math.min(1, Math.max(0, before.progress)) * old.steps);
+      this.frames.setXYZ(slot, oldFrame, firstRow + Math.round(frame), 1 - before.left);
+    } else {
+      const from = Math.min(steps - 1, Math.floor(frame));
+      this.frames.setXYZ(slot, firstRow + from, firstRow + from + 1, frame - from);
+    }
     this.tints.setXYZW(slot, tint.r, tint.g, tint.b, tintAmount);
     this.mesh.setMatrixAt(slot, matrix);
     this.mesh.count++;

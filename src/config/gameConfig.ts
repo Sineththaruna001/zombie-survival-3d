@@ -102,6 +102,18 @@ export const PERK_CHOICES = 3;
 /** Short immunity after choosing a perk, to find your bearings again. */
 export const PERK_GRACE_MS = 800;
 
+/** A swing at the player. It only hurts if the player is still in reach when it lands. */
+export interface Melee {
+  /** From the start of the swing until it lands. This is the time to get away. */
+  hitMs: number;
+  /** From the hit until the zombie can move again. */
+  recoverMs: number;
+  /** Pause before the next swing. */
+  cooldownMs: number;
+  /** How far past touching distance it reaches. */
+  reach: number;
+}
+
 export interface ZombieType {
   health: number;
   speed: number;
@@ -110,19 +122,36 @@ export interface ZombieType {
   radius: number;
   /** Chance from 0 to 1 of leaving a pickup when shot. */
   dropChance: number;
+  /** Missing for zombies that only have special attacks. */
+  melee?: Melee;
 }
 
 export type ZombieKind = "walker" | "runner" | "brute" | "spitter" | "exploder" | "boss";
 
 export const ZOMBIES: Record<ZombieKind, ZombieType> = {
-  walker: { health: 50, speed: 85, damage: 10, points: 10, radius: 16, dropChance: 0.08 },
-  runner: { health: 25, speed: 160, damage: 8, points: 15, radius: 13, dropChance: 0.1 },
-  brute: { health: 200, speed: 60, damage: 25, points: 50, radius: 25, dropChance: 0.4 },
-  spitter: { health: 40, speed: 75, damage: 8, points: 25, radius: 16, dropChance: 0.12 },
-  /** Hurts by exploding, not by touch. */
+  walker: {
+    health: 50, speed: 85, damage: 10, points: 10, radius: 16, dropChance: 0.08,
+    melee: { hitMs: 330, recoverMs: 420, cooldownMs: 250, reach: 16 }
+  },
+  runner: {
+    health: 25, speed: 160, damage: 8, points: 15, radius: 13, dropChance: 0.1,
+    melee: { hitMs: 240, recoverMs: 300, cooldownMs: 250, reach: 14 }
+  },
+  brute: {
+    health: 200, speed: 60, damage: 25, points: 50, radius: 25, dropChance: 0.4,
+    melee: { hitMs: 450, recoverMs: 550, cooldownMs: 300, reach: 20 }
+  },
+  spitter: {
+    health: 40, speed: 75, damage: 8, points: 25, radius: 16, dropChance: 0.12,
+    melee: { hitMs: 330, recoverMs: 420, cooldownMs: 400, reach: 16 }
+  },
+  /** Hurts only by exploding. */
   exploder: { health: 35, speed: 125, damage: 0, points: 20, radius: 18, dropChance: 0.1 },
   /** Always drops a health pack and a power-up. */
-  boss: { health: 1500, speed: 70, damage: 35, points: 500, radius: 44, dropChance: 1 }
+  boss: {
+    health: 1500, speed: 70, damage: 35, points: 500, radius: 44, dropChance: 1,
+    melee: { hitMs: 500, recoverMs: 500, cooldownMs: 500, reach: 34 }
+  }
 };
 
 export const SPIT = { radius: 8, speed: 300, damage: 12, lifetimeMs: 2000 } as const;

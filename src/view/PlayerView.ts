@@ -6,6 +6,8 @@ import { GUN_HEIGHT, toX, toZ } from "./space";
 
 const FLASH_MS = 45;
 const HEIGHT = 1.85;
+const HURT_MS = 320;
+const HURT_RED = new THREE.Color(0xd01408);
 const GUNS: Record<WeaponId, { node: string; flash: number }> = {
   pistol: { node: "Pistol", flash: 0.9 },
   shotgun: { node: "Shotgun", flash: 1.7 },
@@ -25,6 +27,9 @@ export class PlayerView {
   private readonly model: THREE.Object3D;
   private readonly muzzleFlash: THREE.Mesh;
   private flashMs = 0;
+  private hurtMs = 0;
+  private readonly hurtAxis = new THREE.Vector3();
+  private readonly materials: THREE.MeshLambertMaterial[] = [];
   private lastX = 0;
   private lastY = 0;
 
@@ -36,7 +41,9 @@ export class PlayerView {
     model.rotation.y = Math.PI / 2;
     model.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
-      child.material = toLambert(child.material);
+      const material = toLambert(child.material);
+      child.material = material;
+      this.materials.push(material);
       child.castShadow = child.receiveShadow = true;
       // The pose moves outside the bounds of the resting model.
       child.frustumCulled = false;
@@ -50,10 +57,14 @@ export class PlayerView {
       this.guns.set(id, gun);
     }
     this.mixer = new THREE.AnimationMixer(model);
+    // The flinch is added on top of whatever the player is doing.
+    const flinch = survivor.animations.find(({ name }) => name === "HitReact")!;
+    THREE.AnimationUtils.makeClipAdditive(flinch);
     for (const clip of survivor.animations) this.actions.set(clip.name, this.mixer.clipAction(clip));
     const death = this.actions.get("Death")!;
     death.setLoop(THREE.LoopOnce, 1);
     death.clampWhenFinished = true;
+    this.actions.get("HitReact")!.setLoop(THREE.LoopOnce, 1);
 
     this.muzzleFlash = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.17),
@@ -92,6 +103,20 @@ export class PlayerView {
     this.muzzleFlash.rotation.z = Math.random() * Math.PI;
   }
 
+  /** Flinches and is knocked back. `angle` is the direction of the blow in the simulation. */
+  hurt(angle: number): void {
+    this.hurtMs = HURT_MS;
+    // Tips over away from the blow.
+    this.hurtAxis.set(Math.sin(angle), 0, -Math.cos(angle));
+    this.actions.get("HitReact")!.reset().play();
+  }
+
+  /** Forgets the last hit when a new run starts. */
+  reset(): void {
+    this.hurtMs = 0;
+    this.actions.get("HitReact")!.stop();
+  }
+
   update(player: PlayerState, isOver: boolean, deltaMs: number): void {
     this.group.position.set(toX(player.x), 0, toZ(player.y));
     this.body.rotation.y = -player.angle;
@@ -113,13 +138,19 @@ export class PlayerView {
     } else this.play("Idle_Gun");
     this.mixer.update(deltaMs / 1000);
 
+    this.hurtMs = Math.max(0, this.hurtMs - deltaMs);
+    const pain = this.hurtMs / HURT_MS;
+    // Rises fast and settles slowly.
+    this.group.quaternion.setFromAxisAngle(this.hurtAxis, isOver ? 0 : Math.sin(pain ** 2 * Math.PI) * 0.3);
+    for (const material of this.materials) material.emissive.copy(HURT_RED).multiplyScalar(pain * 0.75);
+
     this.flashMs = Math.max(0, this.flashMs - deltaMs);
     this.muzzleFlash.visible = this.flashMs > 0;
     this.muzzleLight.intensity = this.flashMs > 0 ? 40 : 0;
 
-    // Blink while briefly immune after a hit. The lights must stay on: when their number
+    // Blink while briefly immune, after the flinch has been seen. The lights must stay on: when their number
     // changes, every material is rebuilt and the game stutters.
-    this.model.visible = isOver || Math.floor(player.invulnerableMs / 80) % 2 === 0;
+    this.model.visible = isOver || pain > 0 || Math.floor(player.invulnerableMs / 80) % 2 === 0;
   }
 
   private play(name: string): void {

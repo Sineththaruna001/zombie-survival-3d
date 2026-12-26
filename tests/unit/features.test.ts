@@ -208,7 +208,9 @@ describe("jump", () => {
     sim.spits.push({ x: x - SPIT.speed * 0.1, y, angle: 0, lifeMs: SPIT.lifetimeMs });
     run(sim, 200);
     expect(sim.player.health).toBe(100);
-    sim.addZombie("walker", x, y);
+    const walker = sim.addZombie("walker", x, y);
+    walker.swingMs = ZOMBIES.walker.melee!.recoverMs + 1;
+    sim.player.jumpMs = JUMP.durationMs / 2;
     run(sim, 20);
     expect(sim.player.health).toBe(100 - ZOMBIES.walker.damage);
   });

@@ -70,6 +70,7 @@ export class GameView {
   /** Clears leftovers of the previous run and jumps the camera to the player. */
   reset(sim: Simulation): void {
     this.horde.clear();
+    this.player.reset();
     this.effects.clear();
     this.numbers.clear();
     this.pickups.clear();
@@ -95,6 +96,8 @@ export class GameView {
         this.effects.stain(event.zombie.x, event.zombie.y);
         break;
       case "hurt":
+        this.player.hurt(event.angle);
+        this.effects.bleed(event.x, event.y, 10);
         if (!this.calm.matches) this.shake = 1;
         break;
       case "land":
