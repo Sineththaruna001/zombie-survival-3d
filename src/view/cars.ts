@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { CARS, type CarModel } from "../config/gameConfig";
+import { CARS, UNITS_PER_METRE, type CarModel } from "../config/gameConfig";
+import { createGlow, type GlowPlace } from "./glow";
 
 /** Where a car stands. A turn of 0 faces +Z. */
 export interface CarPlacement {
@@ -17,6 +18,7 @@ export function createCars(cars: THREE.Object3D, places: Record<CarModel, readon
   const group = new THREE.Group();
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
+  const beams: GlowPlace[] = [];
   let painted = 0;
   for (const model of Object.keys(CARS) as CarModel[]) {
     const list = places[model];
@@ -43,10 +45,16 @@ export function createCars(cars: THREE.Object3D, places: Record<CarModel, readon
       body.setColorAt(i, color.setHex(paint));
     });
     // Most batteries are dead. One car in three still has its lights on.
-    const lamp = Float32Array.from(list, (_, i) => (i % 3 === 0 ? 1 : 0));
+    const isLit = (i: number) => i % 3 === 0;
+    const lamp = Float32Array.from(list, (_, i) => (isLit(i) ? 1 : 0));
+    list.filter((_, i) => isLit(i)).forEach(({ x, z, turn }) => {
+      const reach = CARS[model].length / 2 / UNITS_PER_METRE + 3.4;
+      beams.push({ x: x + Math.sin(turn) * reach, z: z + Math.cos(turn) * reach, turn, width: 5, length: 7 });
+    });
     body.geometry.setAttribute("lamp", new THREE.InstancedBufferAttribute(lamp, 1));
     add("trim");
   }
+  if (beams.length > 0) group.add(createGlow("beams", beams, 0xdfe9ff, 0.42));
   return group;
 }
 

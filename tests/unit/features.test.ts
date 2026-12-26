@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DASH, PERKS, PICKUP_RULES, PLAYER, WEAPONS, WORLD, type PerkId
+  DASH, JUMP, PERKS, SPIT, PICKUP_RULES, PLAYER, WEAPONS, WORLD, ZOMBIES, type Obstacle, type PerkId
 } from "../../src/config/gameConfig";
 import { offerPerks } from "../../src/sim/perks";
 import { pickPickupKind } from "../../src/sim/pickups";
@@ -144,6 +144,73 @@ describe("dash", () => {
     run(sim, 100);
     expect(sim.player.x).toBeLessThan(WORLD.width / 2 - 50);
     expect(sim.player.health).toBe(100);
+  });
+});
+
+describe("jump", () => {
+  const blocked = (kind: Obstacle["kind"]) => {
+    const wall: Obstacle = { kind, x: WORLD.width / 2 + 60, y: WORLD.height / 2, width: 22, height: 400 };
+    const sim = new Simulation(() => false, () => 0.5, [wall]);
+    sim.untilSpawnMs = Infinity;
+    return { sim, wall };
+  };
+
+  it("lasts a moment, lands once, and cannot be repeated in the air", () => {
+    const sim = newRun();
+    sim.jump();
+    sim.jump();
+    const events = run(sim, JUMP.durationMs / 2);
+    sim.jump();
+    events.push(...run(sim, JUMP.durationMs / 2 + 50));
+    expect([count(events, "jump"), count(events, "land")]).toEqual([1, 1]);
+    expect(sim.player.jumpMs).toBe(0);
+    run(sim, JUMP.landingMs);
+    sim.jump();
+    expect(count(run(sim, 50), "jump")).toBe(1);
+  });
+
+  it("clears barricades but not cars", () => {
+    for (const kind of ["barricade", "car"] as const) {
+      const { sim, wall } = blocked(kind);
+      sim.jump();
+      run(sim, JUMP.durationMs + 50, { moveX: 1 });
+      if (kind === "barricade") expect(sim.player.x).toBeGreaterThan(wall.x + wall.width / 2 + PLAYER.radius - 0.01);
+      else expect(sim.player.x).toBeCloseTo(wall.x - wall.width / 2 - PLAYER.radius, 3);
+    }
+  });
+
+  it("never leaves the player inside a barricade", () => {
+    const { sim, wall } = blocked("barricade");
+    sim.jump();
+    run(sim, 300);
+    sim.player.x = wall.x + 3;
+    run(sim, JUMP.durationMs);
+    expect(sim.cover.overlaps(sim.player, PLAYER.radius - 0.01)).toBe(false);
+  });
+
+  it("lets shots pass over barricades", () => {
+    const { sim, wall } = blocked("barricade");
+    const zombie = sim.addZombie("brute", wall.x + 160, wall.y);
+    Object.assign(zombie, { speed: 0 });
+    run(sim, 200, { fire: true });
+    expect(zombie.health).toBe(zombie.maxHealth);
+    sim.jump();
+    run(sim, 200);
+    run(sim, 250, { fire: true });
+    expect(zombie.health).toBeLessThan(zombie.maxHealth);
+  });
+
+  it("avoids spit, but not zombies", () => {
+    const sim = newRun();
+    const { x, y } = sim.player;
+    sim.jump();
+    run(sim, JUMP.durationMs / 2 - 100);
+    sim.spits.push({ x: x - SPIT.speed * 0.1, y, angle: 0, lifeMs: SPIT.lifetimeMs });
+    run(sim, 200);
+    expect(sim.player.health).toBe(100);
+    sim.addZombie("walker", x, y);
+    run(sim, 20);
+    expect(sim.player.health).toBe(100 - ZOMBIES.walker.damage);
   });
 });
 

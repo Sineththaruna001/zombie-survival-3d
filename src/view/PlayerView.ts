@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import type { WeaponId } from "../config/gameConfig";
-import type { PlayerState } from "../sim/Simulation";
+import { JUMP, type WeaponId } from "../config/gameConfig";
+import { jumpHeight, type PlayerState } from "../sim/Simulation";
 import { toLambert, type Models } from "./models";
 import { GUN_HEIGHT, toX, toZ } from "./space";
 
@@ -22,6 +22,7 @@ export class PlayerView {
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private current = "";
   private readonly muzzleLight = new THREE.PointLight(0xffb347, 0, 9);
+  private readonly model: THREE.Object3D;
   private readonly muzzleFlash: THREE.Mesh;
   private flashMs = 0;
   private lastX = 0;
@@ -41,6 +42,7 @@ export class PlayerView {
       child.frustumCulled = false;
     });
     this.body.add(model);
+    this.model = model;
 
     for (const [id, { node }] of Object.entries(GUNS) as [WeaponId, { node: string }][]) {
       const gun = model.getObjectByName(node);
@@ -93,6 +95,10 @@ export class PlayerView {
   update(player: PlayerState, isOver: boolean, deltaMs: number): void {
     this.group.position.set(toX(player.x), 0, toZ(player.y));
     this.body.rotation.y = -player.angle;
+    // The rules stop when the player dies, so someone who died in the air still has to fall.
+    this.body.position.y = isOver
+      ? Math.max(0, this.body.position.y - (deltaMs / 1000) * 6)
+      : jumpHeight(player) * JUMP.heightMetres;
 
     // Running away from the aim plays the steps backwards.
     const forward =
@@ -100,7 +106,7 @@ export class PlayerView {
     this.lastX = player.x;
     this.lastY = player.y;
     if (isOver) this.play("Death");
-    else if (player.dashMs > 0) this.play("Jump_Idle");
+    else if (player.dashMs > 0 || player.jumpMs > 0) this.play("Jump_Idle");
     else if (player.moving) {
       this.play("Run_Gun");
       if (deltaMs > 0) this.actions.get("Run_Gun")!.timeScale = forward < -0.2 ? -1.25 : 1.25;
@@ -111,8 +117,9 @@ export class PlayerView {
     this.muzzleFlash.visible = this.flashMs > 0;
     this.muzzleLight.intensity = this.flashMs > 0 ? 40 : 0;
 
-    // Blink while briefly immune after a hit.
-    this.body.visible = isOver || Math.floor(player.invulnerableMs / 80) % 2 === 0;
+    // Blink while briefly immune after a hit. The lights must stay on: when their number
+    // changes, every material is rebuilt and the game stutters.
+    this.model.visible = isOver || Math.floor(player.invulnerableMs / 80) % 2 === 0;
   }
 
   private play(name: string): void {

@@ -105,14 +105,15 @@ export class App {
 
   private onKey(event: KeyboardEvent): void {
     this.sfx.unlock();
-    // Stops a held dash key from pressing a menu button that appears meanwhile.
+    // Stops a held jump key from pressing a menu button that appears meanwhile.
     if (event.code === "Space" && (this.state === "playing" || event.repeat)) event.preventDefault();
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === "KeyM") this.toggleSound();
     if (event.code === "KeyN") this.toggleMusic();
     if (event.code === "KeyR" && this.state === "playing") this.sim.reload();
-    if (event.code === "Space" || event.code === "ShiftLeft" || event.code === "ShiftRight") {
-      if (this.state === "playing") this.sim.dash(this.input.moveX, this.input.moveY);
+    if (this.state === "playing") {
+      if (event.code === "Space") this.sim.jump();
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") this.sim.dash(this.input.moveX, this.input.moveY);
     }
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
     if (digit) this.onDigit(Number(digit[1]));

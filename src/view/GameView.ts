@@ -2,10 +2,11 @@ import * as THREE from "three";
 import { OBSTACLES } from "../config/gameConfig";
 import type { GameEvent, Simulation } from "../sim/Simulation";
 import type { Point } from "../sim/geometry";
-import { createCity, createObstacles } from "./city";
+import { createCity, createObstacles, LAMP_BULBS } from "./city";
 import { addReflections } from "./cars";
 import { DamageNumbers } from "./DamageNumbers";
 import { EffectsView } from "./EffectsView";
+import { GroundView } from "./GroundView";
 import { HordeView } from "./HordeView";
 import type { Models } from "./models";
 import { PickupsView } from "./PickupsView";
@@ -23,6 +24,7 @@ export class GameView {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(45, 1, 1, 140);
   private readonly sun = new THREE.DirectionalLight(0xcfdcff, 2.5);
+  private readonly ground: GroundView;
   private readonly player: PlayerView;
   private readonly horde: HordeView;
   private readonly numbers: DamageNumbers;
@@ -57,6 +59,8 @@ export class GameView {
     Object.assign(this.sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
     this.scene.add(this.sun, this.sun.target);
 
+    this.ground = new GroundView(this.renderer, OBSTACLES, LAMP_BULBS);
+    this.scene.add(this.ground.group);
     this.scene.add(createCity(models), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
     this.scene.add(this.threats.group, createObstacles(OBSTACLES, models));
     this.resize();
@@ -93,6 +97,9 @@ export class GameView {
       case "hurt":
         if (!this.calm.matches) this.shake = 1;
         break;
+      case "land":
+        this.effects.kickUpDust(event.x, event.y, 9);
+        break;
       case "impact":
         this.effects.spark(event.x, event.y);
         break;
@@ -125,6 +132,7 @@ export class GameView {
     if (inMenu) this.orbitCamera(deltaMs);
     else this.placeCamera();
 
+    this.ground.update(deltaMs, this.focus, this.calm.matches);
     this.sun.position.copy(this.focus).add(SUN_OFFSET);
     this.sun.target.position.copy(this.focus);
     this.renderer.render(this.scene, this.camera);

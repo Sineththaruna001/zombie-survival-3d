@@ -16,6 +16,12 @@ export const PLAYER = {
 /** A quick burst of movement. The player cannot be hurt during it. */
 export const DASH = { speed: 950, durationMs: 160, cooldownMs: 2500 } as const;
 
+/**
+ * Clears barricades and spit, but not cars. Zombies and explosions still hurt.
+ * Heights are parts of the full jump, from 0 to 1.
+ */
+export const JUMP = { durationMs: 650, landingMs: 200, heightMetres: 1.7, clearHeight: 0.4 } as const;
+
 export interface WeaponType {
   name: string;
   fireIntervalMs: number;

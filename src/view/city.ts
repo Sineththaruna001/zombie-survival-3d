@@ -2,18 +2,22 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { UNITS_PER_METRE, type CarModel, type Obstacle } from "../config/gameConfig";
 import { createCars, type CarPlacement } from "./cars";
+import { seeded } from "./GroundView";
 import { placeProp, type Models, type Placement, type PropName } from "./models";
 import { toX, toZ, WORLD_DEPTH, WORLD_WIDTH } from "./space";
 
-const ROAD = 5.5;
+const EDGE_X = WORLD_WIDTH / 2 + 0.4;
+const EDGE_Z = WORLD_DEPTH / 2 + 0.4;
 
-/** Small seeded generator, so the city looks the same every time. */
-function seeded(seed: number): () => number {
-  return () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
+/** Street lamps stand behind the barriers and lean over them. */
+const LAMPS: readonly Placement[] = [
+  { x: -6, z: -EDGE_Z - 1.2, turn: 0 }, { x: 12, z: -EDGE_Z - 1.2, turn: 0 }, { x: -30, z: -EDGE_Z - 1.2, turn: 0 },
+  { x: -EDGE_X - 1.2, z: -7, turn: Math.PI / 2 }, { x: -EDGE_X - 1.2, z: 12, turn: Math.PI / 2 },
+  { x: EDGE_X + 1.2, z: -8, turn: -Math.PI / 2 }, { x: EDGE_X + 1.2, z: 9, turn: -Math.PI / 2 }
+];
+/** Where the bulb of each lamp is. */
+export const LAMP_BULBS = LAMPS.map(({ x, z, turn }) =>
+  new THREE.Vector3(x + Math.sin(turn) * 1.1, 6.25, z + Math.cos(turn) * 1.1));
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number, turn = 0): THREE.BoxGeometry {
   const geometry = new THREE.BoxGeometry(w, h, d);
@@ -34,49 +38,16 @@ function addMerged(
   parent.add(mesh);
 }
 
-/** Builds the abandoned city: ground and roads inside the play area, everything tall outside it. */
+/** Builds everything tall around the play area. The ground is in GroundView. */
 export function createCity({ props, cars }: Models): THREE.Group {
   const city = new THREE.Group();
   const random = seeded(7);
   const between = (min: number, max: number) => min + random() * (max - min);
   const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(260, 240), lambert(0x34503a));
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  city.add(ground);
-
-  addMerged(
-    city,
-    [box(ROAD, 0.04, 200, 0, 0, 0), box(220, 0.04, ROAD, 0, 0.002, 0)],
-    lambert(0x3a3f43),
-    false
-  );
-
-  const dashes: THREE.BufferGeometry[] = [];
-  for (let i = 5; i < 60; i += 3) {
-    for (const s of [-1, 1]) {
-      dashes.push(box(0.18, 0.02, 1.3, 0, 0.03, s * i), box(1.3, 0.02, 0.18, s * i, 0.03, 0));
-    }
-  }
-  addMerged(city, dashes, lambert(0xa89343), false);
-
-  // Flat litter only: anything tall in the play area must be a real obstacle (see createObstacles).
-  const litter: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 260; i++) {
-    const size = between(0.1, 0.4);
-    litter.push(
-      box(size, 0.05, size * between(0.4, 1),
-        between(-WORLD_WIDTH / 2, WORLD_WIDTH / 2), 0.04, between(-WORLD_DEPTH / 2, WORLD_DEPTH / 2),
-        between(0, 3))
-    );
-  }
-  addMerged(city, litter, lambert(0x59605a), false);
-
   // Concrete barriers mark the edge of the play area.
   const barriers: THREE.BufferGeometry[] = [];
-  const edgeX = WORLD_WIDTH / 2 + 0.4;
-  const edgeZ = WORLD_DEPTH / 2 + 0.4;
+  const [edgeX, edgeZ] = [EDGE_X, EDGE_Z];
   for (let x = -edgeX + 1.2; x < edgeX; x += 2.5) {
     for (const s of [-1, 1]) barriers.push(box(2.3, 0.9, 0.45, x, 0.45, s * edgeZ, between(-0.05, 0.05)));
   }
@@ -107,11 +78,9 @@ function addScenery(
   }));
   add("Container_Red", [[-15, -edgeZ - 2.6, Math.PI], [24, -edgeZ - 2.6, 0.1], [edgeX + 2.8, 14, Math.PI / 2]]);
   add("Container_Green", [[-21.5, -edgeZ - 2.7, 0], [-edgeX - 2.8, -15, Math.PI / 2], [edgeX + 2.8, -17, 1.5]]);
-  add("StreetLights", [
-    [-6, -edgeZ - 1.2, 0], [12, -edgeZ - 1.2, 0], [-30, -edgeZ - 1.2, 0],
-    [-edgeX - 1.2, -7, Math.PI / 2], [-edgeX - 1.2, 12, Math.PI / 2],
-    [edgeX + 1.2, -8, -Math.PI / 2], [edgeX + 1.2, 9, -Math.PI / 2]
-  ]);
+  city.add(placeProp(props, "StreetLights", LAMPS));
+  const bulbs = LAMP_BULBS.map(({ x, y, z }) => new THREE.SphereGeometry(0.2, 10, 6).scale(1, 0.4, 1).translate(x, y, z));
+  city.add(new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ color: 0xffdca6 })));
   add("FireHydrant", [[6.5, -edgeZ - 1.1, 0], [-edgeX - 1.1, 6, 1.5], [edgeX + 1.2, 19, -1.5]]);
   add("TrashBag_2", [[8, -edgeZ - 1.3, 0.4], [-11, -edgeZ - 1.3, 2], [edgeX + 1.4, 5, 1], [-edgeX - 1.4, -9, 4]]);
   add("Barrel", [[17, -edgeZ - 1.4, 0], [18, -edgeZ - 1.7, 1], [-edgeX - 1.4, 17, 0], [edgeX + 1.4, -11, 0]]);

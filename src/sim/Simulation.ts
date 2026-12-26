@@ -3,6 +3,7 @@ import {
   BULLET_RADIUS,
   COMBO,
   DASH,
+  JUMP,
   EXPLODER,
   PERK_GRACE_MS,
   PERKS,
@@ -60,6 +61,8 @@ export interface Bullet extends Point {
   readonly angle: number;
   readonly speed: number;
   readonly damage: number;
+  /** How high the player was when firing, from 0 to 1. High shots pass over barricades. */
+  readonly height: number;
   lifeMs: number;
   travelled: number;
   targetsLeft: number;
@@ -82,6 +85,10 @@ export interface PlayerState extends Point {
   /** Time left in the current dash. */
   dashMs: number;
   dashCooldownMs: number;
+  /** Time left in the air. */
+  jumpMs: number;
+  /** Time left before the next jump. */
+  jumpCooldownMs: number;
 }
 
 export interface Controls {
@@ -97,6 +104,8 @@ export type GameEvent =
   | { type: "shoot"; weapon: WeaponId }
   | { type: "switch" }
   | { type: "dash" }
+  | { type: "jump" }
+  | { type: "land"; x: number; y: number }
   | { type: "pickup"; kind: PickupKind }
   | { type: "waveStart"; wave: number; isBoss: boolean }
   | { type: "waveCleared"; wave: number; choices: PerkId[] }
@@ -114,6 +123,12 @@ export type GameEvent =
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+/** How high the player is, from 0 on the ground to 1 at the top of a jump. */
+export function jumpHeight({ jumpMs }: PlayerState): number {
+  const left = jumpMs / JUMP.durationMs;
+  return 4 * left * (1 - left);
+}
+
 /** All game rules for one run. Knows nothing about rendering, input devices or sound. */
 export class Simulation {
   readonly player: PlayerState = {
@@ -125,7 +140,9 @@ export class Simulation {
     moving: false,
     invulnerableMs: 0,
     dashMs: 0,
-    dashCooldownMs: 0
+    dashCooldownMs: 0,
+    jumpMs: 0,
+    jumpCooldownMs: 0
   };
   weapon: WeaponId = "pistol";
   readonly magazines = Object.fromEntries(
@@ -164,6 +181,8 @@ export class Simulation {
   private regenMs = 0;
   private dashX = 0;
   private dashY = 0;
+  /** Set once a jump is high enough to clear barricades, until the player lands. */
+  private overBarricades = false;
 
   constructor(
     private readonly isVisible: (x: number, y: number) => boolean = () => false,
@@ -239,6 +258,15 @@ export class Simulation {
     player.dashMs = DASH.durationMs;
     player.dashCooldownMs = this.dashCooldownTotalMs;
     this.events.push({ type: "dash" });
+  }
+
+  /** Jumps up. The player keeps full control of their movement in the air. */
+  jump(): void {
+    const { player } = this;
+    if (this.isOver || player.jumpCooldownMs > 0) return;
+    player.jumpMs = JUMP.durationMs;
+    player.jumpCooldownMs = JUMP.durationMs + JUMP.landingMs;
+    this.events.push({ type: "jump" });
   }
 
   /** Takes one of the offered perks. Returns false if it was not on offer. */
@@ -326,17 +354,31 @@ export class Simulation {
 
   private movePlayer(dx: number, dy: number): void {
     const { player } = this;
-    // Small steps, so a dash in a slow frame cannot jump over a barricade.
+    // Small steps, so a dash in a slow frame cannot pass through a barricade.
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 10));
     for (let i = 0; i < steps; i++) {
       player.x = clamp(player.x + dx / steps, PLAYER.radius, WORLD.width - PLAYER.radius);
       player.y = clamp(player.y + dy / steps, PLAYER.radius, WORLD.height - PLAYER.radius);
-      this.cover.pushOut(player, PLAYER.radius);
+      this.cover.pushOut(player, PLAYER.radius, this.overBarricades);
     }
+  }
+
+  private updateJump(deltaMs: number): void {
+    const { player } = this;
+    player.jumpCooldownMs = Math.max(0, player.jumpCooldownMs - deltaMs);
+    if (player.jumpMs === 0) return;
+    player.jumpMs = Math.max(0, player.jumpMs - deltaMs);
+    if (jumpHeight(player) >= JUMP.clearHeight) this.overBarricades = true;
+    if (player.jumpMs > 0) return;
+    this.overBarricades = false;
+    // Slides off a barricade when landing on one.
+    this.cover.pushOut(player, PLAYER.radius);
+    this.events.push({ type: "land", x: player.x, y: player.y });
   }
 
   private updatePlayer(deltaMs: number, { moveX, moveY, aim }: Controls): void {
     const { player, perks } = this;
+    this.updateJump(deltaMs);
     player.dashCooldownMs = Math.max(0, player.dashCooldownMs - deltaMs);
     // A dash can end partway through a frame. The rest of the frame is normal movement.
     const dashing = Math.min(deltaMs, player.dashMs);
@@ -393,6 +435,7 @@ export class Simulation {
           angle: player.angle + (this.random() * 2 - 1) * weapon.spreadRadians,
           speed: weapon.bulletSpeed,
           damage,
+          height: jumpHeight(player),
           lifeMs: weapon.bulletLifetimeMs,
           travelled: 0,
           targetsLeft: weapon.maxTargets,
@@ -411,7 +454,7 @@ export class Simulation {
         x: bullet.x + Math.cos(bullet.angle) * step,
         y: bullet.y + Math.sin(bullet.angle) * step
       };
-      const wall = this.cover.firstHit(bullet, end);
+      const wall = this.cover.firstHit(bullet, end, bullet.height >= JUMP.clearHeight);
       const hits: { zombie: Zombie; t: number }[] = [];
       for (const zombie of this.zombies) {
         if (bullet.hitIds.includes(zombie.id)) continue;
@@ -662,8 +705,9 @@ export class Simulation {
       const end = { x: spit.x + Math.cos(spit.angle) * step, y: spit.y + Math.sin(spit.angle) * step };
       const wall = this.cover.firstHit(spit, end);
       const t = segmentHitsCircle(spit, end, player, PLAYER.radius + SPIT.radius);
-      // Dashing goes through it.
-      if (t !== null && t <= (wall ?? 1) && player.dashMs === 0) {
+      // Dashing goes through it, and it flies under a jump.
+      const avoided = player.dashMs > 0 || jumpHeight(player) >= JUMP.clearHeight;
+      if (t !== null && t <= (wall ?? 1) && !avoided) {
         this.hurtPlayer(SPIT.damage);
         return false;
       }

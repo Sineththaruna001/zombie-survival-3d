@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import { JUMP } from "../config/gameConfig";
 import type { Bullet } from "../sim/Simulation";
 import { GUN_HEIGHT, toX, toZ } from "./space";
 
 const MAX_BULLETS = 100;
 const MAX_DROPS = 220;
 const MAX_STAINS = 70;
+const MAX_SCORCHES = 30;
 /** Bullets start inside the player, so they stay hidden until they pass the muzzle. */
 const HIDDEN_DISTANCE = 34;
 
@@ -20,14 +22,56 @@ const DUST = new THREE.Color(0xb9b39d);
 const SPARK = new THREE.Color(0xffd27a);
 const EMBER = new THREE.Color(0xff7a1f);
 
+/** Flat marks on the ground. The oldest one is replaced when all are used. */
+interface Marks {
+  mesh: THREE.InstancedMesh;
+  max: number;
+  height: number;
+  next: number;
+}
+
+/** White is where the mark shows. */
+function drawSplat(context: CanvasRenderingContext2D): void {
+  context.fillStyle = "#fff";
+  const dot = (angle: number, distance: number, radius: number) => {
+    context.beginPath();
+    context.arc(64 + Math.cos(angle) * distance, 64 + Math.sin(angle) * distance, radius, 0, Math.PI * 2);
+    context.fill();
+  };
+  dot(0, 0, 27);
+  for (let i = 0; i < 26; i++) {
+    const far = (i * 0.37) % 1;
+    dot(i * 2.4, 22 + far * 34, 11 - far * 9);
+  }
+}
+
+function drawBurn(context: CanvasRenderingContext2D): void {
+  const fade = context.createRadialGradient(64, 64, 6, 64, 64, 60);
+  fade.addColorStop(0, "rgba(255,255,255,0.95)");
+  fade.addColorStop(0.45, "rgba(255,255,255,0.6)");
+  fade.addColorStop(1, "rgba(255,255,255,0)");
+  context.fillStyle = fade;
+  // Uneven rays, as soot is thrown outwards.
+  for (let i = 0; i < 34; i++) {
+    const angle = i * 2.4;
+    const reach = 30 + ((i * 0.61) % 1) * 32;
+    context.globalAlpha = 0.4;
+    context.beginPath();
+    context.moveTo(64, 64);
+    context.arc(64, 64, reach, angle, angle + 0.5);
+    context.fill();
+  }
+  context.globalAlpha = 1;
+}
+
 /** Tracers, blood, dust and ground stains. All instanced, with fixed limits. */
 export class EffectsView {
   readonly group = new THREE.Group();
   private readonly tracers: THREE.InstancedMesh;
   private readonly particles: THREE.InstancedMesh;
-  private readonly stains: THREE.InstancedMesh;
+  private readonly stains: Marks;
+  private readonly scorches: Marks;
   private drops: Drop[] = [];
-  private nextStain = 0;
   private readonly dummy = new THREE.Object3D();
 
   constructor() {
@@ -41,25 +85,21 @@ export class EffectsView {
       new THREE.MeshLambertMaterial(),
       MAX_DROPS
     );
-    this.stains = this.instanced(
-      new THREE.CircleGeometry(0.55, 10).rotateX(-Math.PI / 2),
-      new THREE.MeshLambertMaterial({ color: 0x4a100b, transparent: true, opacity: 0.75, depthWrite: false }),
-      MAX_STAINS
-    );
+    this.scorches = this.marks(MAX_SCORCHES, 0x0b0a09, 0.85, 0.05, drawBurn);
+    this.stains = this.marks(MAX_STAINS, 0x4a100b, 0.85, 0.075, drawSplat);
   }
 
   clear(): void {
     this.drops = [];
-    this.stains.count = 0;
-    this.nextStain = 0;
+    for (const marks of [this.stains, this.scorches]) marks.next = marks.mesh.count = 0;
   }
 
   bleed(x: number, y: number, amount: number): void {
     this.scatter(x, y, amount, GUN_HEIGHT, BLOOD);
   }
 
-  kickUpDust(x: number, y: number): void {
-    this.scatter(x, y, 2, 0.2, DUST);
+  kickUpDust(x: number, y: number, amount = 2): void {
+    this.scatter(x, y, amount, 0.2, DUST);
   }
 
   spark(x: number, y: number): void {
@@ -68,6 +108,7 @@ export class EffectsView {
 
   explode(x: number, y: number): void {
     this.scatter(x, y, 22, 0.8, EMBER);
+    this.mark(this.scorches, x, y, 3.6 + Math.random() * 1.2, 1);
   }
 
   private scatter(x: number, y: number, amount: number, height: number, color: THREE.Color): void {
@@ -85,15 +126,21 @@ export class EffectsView {
   }
 
   stain(x: number, y: number): void {
+    this.mark(this.stains, x, y, 1.3 + Math.random() * 1.1, 0.7 + Math.random() * 0.3);
+  }
+
+  /** Marks stay until the run ends, or until newer ones need their place. */
+  private mark(marks: Marks, x: number, y: number, size: number, squash: number): void {
     const { dummy } = this;
-    dummy.position.set(toX(x), 0.075 + this.nextStain * 0.0002, toZ(y));
-    dummy.rotation.set(0, Math.random() * Math.PI, 0);
-    dummy.scale.set(0.8 + Math.random() * 0.8, 1, 0.6 + Math.random() * 0.6);
+    const { mesh, max, height, next } = marks;
+    dummy.position.set(toX(x), height + next * 0.0002, toZ(y));
+    dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    dummy.scale.set(size, 1, size * squash);
     dummy.updateMatrix();
-    this.stains.setMatrixAt(this.nextStain, dummy.matrix);
-    this.stains.instanceMatrix.needsUpdate = true;
-    this.stains.count = Math.max(this.stains.count, this.nextStain + 1);
-    this.nextStain = (this.nextStain + 1) % MAX_STAINS;
+    mesh.setMatrixAt(next, dummy.matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.count = Math.max(mesh.count, next + 1);
+    marks.next = (next + 1) % max;
   }
 
   update(bullets: readonly Bullet[], deltaMs: number): void {
@@ -103,7 +150,9 @@ export class EffectsView {
     let count = 0;
     for (const bullet of bullets) {
       if (count >= MAX_BULLETS || bullet.travelled < HIDDEN_DISTANCE) continue;
-      dummy.position.set(toX(bullet.x), GUN_HEIGHT + 0.06, toZ(bullet.y));
+      // Shots from the air come down to the height of the zombies.
+      const drop = bullet.height * JUMP.heightMetres * Math.max(0, 1 - bullet.travelled / 260);
+      dummy.position.set(toX(bullet.x), GUN_HEIGHT + 0.06 + drop, toZ(bullet.y));
       dummy.rotation.set(0, -bullet.angle, 0);
       dummy.updateMatrix();
       this.tracers.setMatrixAt(count++, dummy.matrix);
@@ -130,6 +179,18 @@ export class EffectsView {
     this.particles.count = this.drops.length;
     this.particles.instanceMatrix.needsUpdate = true;
     if (this.particles.instanceColor) this.particles.instanceColor.needsUpdate = true;
+  }
+
+  private marks(max: number, color: number, opacity: number, height: number, draw: (c: CanvasRenderingContext2D) => void): Marks {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas 2D is unavailable");
+    context.fillRect(0, 0, 128, 128);
+    draw(context);
+    const alphaMap = new THREE.CanvasTexture(canvas);
+    const material = new THREE.MeshLambertMaterial({ color, opacity, alphaMap, transparent: true, depthWrite: false });
+    return { mesh: this.instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, max), max, height, next: 0 };
   }
 
   private instanced(geometry: THREE.BufferGeometry, material: THREE.Material, max: number): THREE.InstancedMesh {

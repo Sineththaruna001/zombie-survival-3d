@@ -187,17 +187,27 @@ test("number keys and the mouse wheel switch weapons", async ({ page }) => {
   await expect(active).toContainText("Shotgun");
 });
 
-test("space and shift dash in the movement direction", async ({ page }) => {
+test("shift dashes in the movement direction", async ({ page }) => {
   await startGame(page);
-  for (const key of ["Space", "Shift"]) {
-    await page.evaluate(() => ((window as any).__app.sim.player.dashCooldownMs = 0));
-    const start = await state(page);
-    await page.keyboard.down("a");
-    await page.keyboard.press(key);
-    await expect.poll(async () => (await state(page)).x).toBeLessThan(start.x - 140);
-    await page.keyboard.up("a");
-    expect(await page.evaluate(() => (window as any).__app.sim.player.dashCooldownMs)).toBeGreaterThan(0);
-  }
+  const start = await state(page);
+  await page.keyboard.down("a");
+  await page.keyboard.press("Shift");
+  await expect.poll(async () => (await state(page)).x).toBeLessThan(start.x - 140);
+  await page.keyboard.up("a");
+  const { dashCooldownMs, jumpCooldownMs } = await page.evaluate(() => (window as any).__app.sim.player);
+  expect(dashCooldownMs).toBeGreaterThan(0);
+  expect(jumpCooldownMs).toBe(0);
+});
+
+test("space jumps without dashing, and the player lands again", async ({ page }) => {
+  await startGame(page);
+  const player = () => page.evaluate(() => (window as any).__app.sim.player);
+  const height = () => page.evaluate(() => (window as any).__app.view.player.body.position.y);
+  await page.keyboard.press("Space");
+  await expect.poll(height, { intervals: [20] }).toBeGreaterThan(1);
+  expect((await player()).dashCooldownMs).toBe(0);
+  await expect.poll(height).toBe(0);
+  expect((await player()).jumpMs).toBe(0);
 });
 
 test("a cleared wave offers upgrades, by key or by click, and freezes the run", async ({ page }) => {

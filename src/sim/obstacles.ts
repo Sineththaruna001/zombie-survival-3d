@@ -35,10 +35,11 @@ export function segmentHitsObstacle(a: Point, b: Point, o: Obstacle, margin = 0)
 export class Cover {
   constructor(readonly list: readonly Obstacle[] = OBSTACLES) {}
 
-  /** Moves a circle out of any obstacle it overlaps. Returns true if it had to. */
-  pushOut(p: Point, radius: number): boolean {
+  /** Moves a circle out of any obstacle it overlaps. Returns true if it had to. `high` ignores barricades. */
+  pushOut(p: Point, radius: number, high = false): boolean {
     let moved = false;
     for (const o of this.list) {
+      if (high && o.kind === "barricade") continue;
       if (!contains(o, p, radius)) continue;
       const dx = p.x - clamp(p.x, o.x - o.width / 2, o.x + o.width / 2);
       const dy = p.y - clamp(p.y, o.y - o.height / 2, o.y + o.height / 2);
@@ -59,10 +60,11 @@ export class Cover {
     return moved;
   }
 
-  /** Where a thin path first hits cover (0 to 1), or null. */
-  firstHit(a: Point, b: Point): number | null {
+  /** Where a thin path first hits cover (0 to 1), or null. `high` ignores barricades. */
+  firstHit(a: Point, b: Point, high = false): number | null {
     let first: number | null = null;
     for (const o of this.list) {
+      if (high && o.kind === "barricade") continue;
       const t = segmentHitsObstacle(a, b, o);
       if (t !== null && (first === null || t < first)) first = t;
     }

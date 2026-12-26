@@ -21,7 +21,8 @@ To play from other devices on the same trusted network, run `npm run dev:network
 | WASD / arrow keys | Move |
 | Mouse / left button | Aim / shoot (hold to keep firing) |
 | 1-4 / mouse wheel | Switch weapon |
-| Space / Shift | Dash (cannot be hurt while dashing) |
+| Space | Jump over barricades and spit, and shoot over barricades (zombies and explosions still hurt) |
+| Shift | Dash (cannot be hurt while dashing) |
 | R | Reload |
 | P or Esc | Pause |
 | M / N | All sound on/off / music on/off |
@@ -80,13 +81,16 @@ Then open http://localhost:8080. The `dist/` folder also works on any static hos
 
 ## Models
 
-The `.glb` files in `public/assets/models/` come from the CC0 Zombie Apocalypse Kit by
+Except for the cars, the `.glb` files in `public/assets/models/` come from the CC0 Zombie Apocalypse Kit by
 [Quaternius](https://quaternius.com/packs/zombieapocalypsekit.html). See `CREDITS.md` there.
 They face +Z and are measured in metres. `LOOKS` in `src/view/HordeView.ts` sets which model,
 size, color and animations each zombie uses.
 
 `src/view/AnimatedCrowd.ts` stores each animation in a texture and draws all copies of a model
 at once, which keeps 70 animated zombies fast.
+
+The ground is painted once when the game starts, by the shaders in `src/view/groundShaders.ts`. Plants,
+light pools and mist are added in `src/view/GroundView.ts`. The cars are made by `npm run build:cars`.
 
 ## Music and sound
 
