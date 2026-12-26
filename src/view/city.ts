@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { UNITS_PER_METRE, type Obstacle } from "../config/gameConfig";
+import { placeProp, type Placement, type PropName } from "./models";
 import { toX, toZ, WORLD_DEPTH, WORLD_WIDTH } from "./space";
 
 const ROAD = 5.5;
@@ -33,7 +34,7 @@ function addMerged(
 }
 
 /** Builds the abandoned city: ground and roads inside the play area, everything tall outside it. */
-export function createCity(): THREE.Group {
+export function createCity(props: THREE.Object3D): THREE.Group {
   const city = new THREE.Group();
   const random = seeded(7);
   const between = (min: number, max: number) => min + random() * (max - min);
@@ -83,62 +84,63 @@ export function createCity(): THREE.Group {
   }
   addMerged(city, barriers, lambert(0x8a8f8a));
 
-  addCars(city, edgeX, edgeZ);
+  addScenery(city, props, edgeX, edgeZ);
   addBuildings(city, edgeX, edgeZ, between);
   return city;
 }
 
-/** Wrecked cars block the four road exits. */
-function addCars(city: THREE.Group, edgeX: number, edgeZ: number): void {
-  const places: [number, number, number, number][] = [
-    [-1.4, -edgeZ - 2.2, 0.3, 0x7d3328], [1.6, -edgeZ - 3, 1.9, 0x3d5870],
-    [-1.3, edgeZ + 2.4, 2.8, 0x6d6a4a], [1.5, edgeZ + 2.9, 0.5, 0x7d3328],
-    [-edgeX - 2.6, 0.9, 1.2, 0x3d5870], [edgeX + 2.6, -0.8, 1.9, 0x6d6a4a]
-  ];
-  for (const [x, z, turn, color] of places) city.add(createCar(x, z, turn, color));
-}
+const VEHICLES = ["Vehicle_Pickup", "Vehicle_Sports"] as const;
 
-/** 4 metres long and 1.8 wide. */
-function createCar(x: number, z: number, turn: number, color: number): THREE.Group {
-  const car = new THREE.Group();
-  addMerged(car, [box(4, 0.7, 1.8, 0, 0.7, 0)], new THREE.MeshLambertMaterial({ color }));
-  addMerged(
-    car,
-    [
-      box(2, 0.6, 1.6, -0.2, 1.3, 0),
-      ...[-1.25, 1.25].flatMap((wx) => [-0.75, 0.75].map((wz) => box(0.7, 0.7, 0.3, wx, 0.35, wz)))
-    ],
-    new THREE.MeshLambertMaterial({ color: 0x1b1f22 })
-  );
-  car.position.set(x, 0, z);
-  car.rotation.y = turn;
-  return car;
+/** Wrecked vehicles block the four road exits, with containers and litter behind the barriers. */
+function addScenery(city: THREE.Group, props: THREE.Object3D, edgeX: number, edgeZ: number): void {
+  const add = (name: PropName, places: [number, number, number][]) =>
+    city.add(placeProp(props, name, places.map(([x, z, turn]) => ({ x, z, turn }))));
+  add("Vehicle_Truck", [[-1.7, -edgeZ - 3.6, 0.35], [edgeX + 3.6, -0.8, 1.9]]);
+  add("Vehicle_Sports", [[2.2, -edgeZ - 3.4, 2.7], [-edgeX - 3.6, 0.9, 1.25]]);
+  add("Vehicle_Pickup", [[-1.5, edgeZ + 3.2, 1.1], [2.4, edgeZ + 3.8, 2.2]]);
+  add("Container_Red", [[-15, -edgeZ - 2.6, Math.PI], [24, -edgeZ - 2.6, 0.1], [edgeX + 2.8, 14, Math.PI / 2]]);
+  add("Container_Green", [[-21.5, -edgeZ - 2.7, 0], [-edgeX - 2.8, -15, Math.PI / 2], [edgeX + 2.8, -17, 1.5]]);
+  add("StreetLights", [
+    [-6, -edgeZ - 1.2, 0], [12, -edgeZ - 1.2, 0], [-30, -edgeZ - 1.2, 0],
+    [-edgeX - 1.2, -7, Math.PI / 2], [-edgeX - 1.2, 12, Math.PI / 2],
+    [edgeX + 1.2, -8, -Math.PI / 2], [edgeX + 1.2, 9, -Math.PI / 2]
+  ]);
+  add("FireHydrant", [[6.5, -edgeZ - 1.1, 0], [-edgeX - 1.1, 6, 1.5], [edgeX + 1.2, 19, -1.5]]);
+  add("TrashBag_2", [[8, -edgeZ - 1.3, 0.4], [-11, -edgeZ - 1.3, 2], [edgeX + 1.4, 5, 1], [-edgeX - 1.4, -9, 4]]);
+  add("Barrel", [[17, -edgeZ - 1.4, 0], [18, -edgeZ - 1.7, 1], [-edgeX - 1.4, 17, 0], [edgeX + 1.4, -11, 0]]);
+  add("Wheels_Stack", [[-9, -edgeZ - 1.4, 0], [edgeX + 1.4, -4, 1], [-edgeX - 1.4, -20, 2]]);
 }
 
 /** Draws the cars and barricades of the simulation at their exact size and place. */
-export function createObstacles(obstacles: readonly Obstacle[]): THREE.Group {
+export function createObstacles(obstacles: readonly Obstacle[], props: THREE.Object3D): THREE.Group {
   const group = new THREE.Group();
-  const colors = [0x9a4132, 0x4a6f8f, 0x8a8553, 0x6b7378];
-  const concrete: THREE.BufferGeometry[] = [];
-  const stripes: THREE.BufferGeometry[] = [];
+  const vehicles: Record<(typeof VEHICLES)[number], Placement[]> = { Vehicle_Pickup: [], Vehicle_Sports: [] };
+  const barriers: Placement[] = [];
   obstacles.forEach((o, i) => {
+    const alongX = o.width > o.height;
     const x = toX(o.x);
     const z = toZ(o.y);
+    const length = Math.max(o.width, o.height) / UNITS_PER_METRE;
+    const depth = Math.min(o.width, o.height) / UNITS_PER_METRE;
     if (o.kind === "car") {
       // Facing either way along its length, so they look less alike.
-      const turn = (o.width > o.height ? 0 : Math.PI / 2) + (i % 2) * Math.PI;
-      group.add(createCar(x, z, turn, colors[i % colors.length]));
+      const turn = (alongX ? Math.PI / 2 : 0) + (i % 4 < 2 ? Math.PI : 0);
+      vehicles[VEHICLES[i % 2]].push({ x, z, turn, size: [depth, 1.62, length] });
       return;
     }
-    const w = o.width / UNITS_PER_METRE;
-    const d = o.height / UNITS_PER_METRE;
-    concrete.push(box(w, 1.1, d, x, 0.55, z));
-    stripes.push(box(w, 0.25, d, x, 1.225, z));
+    const count = 3;
+    for (let part = 0; part < count; part++) {
+      const offset = ((part + 0.5) / count - 0.5) * length;
+      barriers.push({
+        x: x + (alongX ? offset : 0),
+        z: z + (alongX ? 0 : offset),
+        turn: alongX ? 0 : Math.PI / 2,
+        size: [length / count - 0.03, 1.3, depth]
+      });
+    }
   });
-  if (concrete.length > 0) {
-    addMerged(group, concrete, new THREE.MeshLambertMaterial({ color: 0x8a8f8a }));
-    addMerged(group, stripes, new THREE.MeshLambertMaterial({ color: 0xe0862a }));
-  }
+  for (const name of VEHICLES) if (vehicles[name].length > 0) group.add(placeProp(props, name, vehicles[name]));
+  if (barriers.length > 0) group.add(placeProp(props, "PlasticBarrier", barriers));
   return group;
 }
 

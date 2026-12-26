@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SPAWN, WAVES } from "../../src/config/gameConfig";
+import { COMBO, SPAWN, WAVES } from "../../src/config/gameConfig";
 import { getDifficulty, getWaveSize, pickZombieKind } from "../../src/sim/difficulty";
 import { Magazine } from "../../src/sim/Magazine";
 import { ScoreSystem } from "../../src/sim/ScoreSystem";
@@ -67,6 +67,22 @@ describe("score", () => {
     expect([score.score, score.kills]).toEqual([60, 2]);
     expect(score.finish()).toBe(true);
     expect(score.highScore).toBe(60);
+  });
+});
+
+describe("combo", () => {
+  it("raises the points for quick kills, up to a limit, and ends after a pause", () => {
+    const score = new ScoreSystem();
+    for (let i = 0; i < COMBO.step - 1; i++) score.addKill(10);
+    expect([score.score, score.multiplier]).toEqual([90, 1]);
+    score.addKill(10);
+    expect([score.score, score.multiplier]).toEqual([105, 1.5]);
+    for (let i = 0; i < 100; i++) score.addKill(0);
+    expect(score.multiplier).toBe(COMBO.maxMultiplier);
+    score.tick(COMBO.windowMs - 1);
+    expect(score.combo).toBe(110);
+    score.tick(1);
+    expect([score.combo, score.bestCombo, score.multiplier]).toEqual([0, 110, 1]);
   });
 });
 

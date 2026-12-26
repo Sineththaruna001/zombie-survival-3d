@@ -21,7 +21,7 @@ Open the URL it prints, usually http://localhost:5173.
 | Space / Shift | Dash (cannot be hurt while dashing) |
 | R | Reload |
 | P or Esc | Pause |
-| M | Sound on/off |
+| M / N | All sound on/off / music on/off |
 
 ## Weapons, pickups and upgrades
 
@@ -30,6 +30,8 @@ Open the URL it prints, usually http://localhost:5173.
 - **Pickups:** shot zombies sometimes drop a health pack, rapid fire, double damage or a nuke.
   They disappear after 12 seconds.
 - **Upgrades:** every cleared wave offers a choice of 3 perks. Press 1-3 or click.
+
+Kills within 3 seconds of each other build a combo, which multiplies points by up to 3.
 
 ## Waves and enemies
 
@@ -73,9 +75,17 @@ Then open http://localhost:8080. The `dist/` folder also works on any static hos
 - `src/ui/`, `index.html`, `src/style.css`: menus and HUD
 - `src/App.ts`: the main loop that connects them
 
-## Replacing the simple shapes with models
+## Models
 
-Put `.glb` files in `public/assets/models/` and load them with Three.js's `GLTFLoader`.
-Models should face +X and be about 1.8 metres tall. Start with `src/view/PlayerView.ts`.
-The horde in `src/view/HordeView.ts` uses instancing to stay fast, which does not support
-skeletal animation, so recheck performance with 70 zombies after changing it.
+The `.glb` files in `public/assets/models/` come from the CC0 Zombie Apocalypse Kit by
+[Quaternius](https://quaternius.com/packs/zombieapocalypsekit.html). See `CREDITS.md` there.
+They face +Z and are measured in metres. `LOOKS` in `src/view/HordeView.ts` sets which model,
+size, color and animations each zombie uses.
+
+`src/view/AnimatedCrowd.ts` stores each animation in a texture and draws all copies of a model
+at once, which keeps 70 animated zombies fast.
+
+## Music and sound
+
+There are no audio files. `src/utils/Music.ts` and `src/utils/Sfx.ts` create everything with Web
+Audio while the game runs, and the music follows the fight.

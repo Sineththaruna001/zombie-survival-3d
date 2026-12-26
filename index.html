@@ -10,6 +10,8 @@
   </head>
   <body>
     <canvas id="game"></canvas>
+    <canvas id="numbers"></canvas>
+    <div id="low-health" hidden></div>
     <div id="hurt"></div>
     <div id="blast"></div>
 
@@ -34,6 +36,11 @@
       <div class="corner right">
         <div id="score"></div>
         <div id="best"></div>
+        <div id="combo" hidden>
+          <div id="combo-count"></div>
+          <div class="combo-track"><div id="combo-bar"></div></div>
+          <div id="combo-multiplier"></div>
+        </div>
       </div>
       <div id="boss" hidden>
         <div id="boss-name"></div>
@@ -57,9 +64,12 @@
         <dt>Space / Shift</dt><dd>Dash</dd>
         <dt>R</dt><dd>Reload</dd>
         <dt>P / Esc</dt><dd>Pause</dd>
-        <dt>M</dt><dd>Sound</dd>
+        <dt>M / N</dt><dd>Sound / music</dd>
       </dl>
-      <button id="sound" class="quiet" data-action="sound"></button>
+      <div class="row">
+        <button id="sound" class="quiet" data-action="sound"></button>
+        <button id="music" class="quiet" data-action="music"></button>
+      </div>
     </main>
 
     <section id="pause" class="screen" hidden>
@@ -83,9 +93,10 @@
       <button class="quiet" data-action="menu">Main menu</button>
     </section>
 
+    <p id="loading" class="screen">Loading...</p>
     <p id="failed" class="screen" hidden>
-      The game could not start. It needs WebGL 2, so try an up-to-date browser with hardware
-      acceleration turned on.
+      The game could not start. Check your connection and reload. It also needs WebGL 2, so try an
+      up-to-date browser with hardware acceleration turned on.
     </p>
     <noscript>This game needs JavaScript.</noscript>
     <script type="module" src="/src/main.ts"></script>

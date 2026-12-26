@@ -114,7 +114,8 @@ describe("zombies", () => {
   });
 
   it("never exceed the spawn limit in a long run", () => {
-    const sim = new Simulation();
+    // This roll gives only walkers, because exploders would thin out the horde.
+    const sim = new Simulation(() => false, () => 0.95);
     sim.startWave(41);
     sim.toSpawn = 1000;
     let most = 0;

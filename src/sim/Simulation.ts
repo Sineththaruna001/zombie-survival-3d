@@ -1,6 +1,7 @@
 import {
   BOSS,
   BULLET_RADIUS,
+  COMBO,
   DASH,
   EXPLODER,
   PERK_GRACE_MS,
@@ -103,8 +104,10 @@ export type GameEvent =
   | { type: "spit" }
   | { type: "charge" }
   | { type: "explosion"; x: number; y: number }
-  | { type: "hit"; x: number; y: number }
-  | { type: "kill"; zombie: Zombie }
+  | { type: "hit"; x: number; y: number; zombie: Zombie; damage: number }
+  /** `damage` is 0 when a nuke did it. */
+  | { type: "kill"; zombie: Zombie; damage: number }
+  | { type: "combo"; count: number }
   | { type: "hurt" }
   | { type: "reload" }
   | { type: "gameOver"; isRecord: boolean };
@@ -446,10 +449,10 @@ export class Simulation {
     zombie.health -= damage;
     if (zombie.health > 0) {
       zombie.flashMs = 70;
-      this.events.push({ type: "hit", ...at });
+      this.events.push({ type: "hit", x: at.x, y: at.y, zombie, damage });
       return;
     }
-    this.killZombie(zombie);
+    this.killZombie(zombie, damage);
     if (zombie.kind === "exploder") this.explode(zombie);
     if (zombie.kind === "boss") {
       this.addPickup("health", zombie.x - 30, zombie.y);
@@ -479,10 +482,11 @@ export class Simulation {
     this.zombies = this.zombies.filter((other) => other !== zombie);
   }
 
-  private killZombie(zombie: Zombie): void {
+  private killZombie(zombie: Zombie, damage = 0): void {
     this.removeZombie(zombie);
     this.score.addKill(zombie.stats.points);
-    this.events.push({ type: "kill", zombie });
+    this.events.push({ type: "kill", zombie, damage });
+    if (this.score.combo % COMBO.step === 0) this.events.push({ type: "combo", count: this.score.combo });
   }
 
   private updatePickups(deltaMs: number): void {

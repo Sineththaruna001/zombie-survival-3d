@@ -1,30 +1,59 @@
 import { STORAGE_KEYS } from "../config/gameConfig";
+import { Music } from "./Music";
 import { readStorage, writeStorage } from "./storage";
 
 export type SoundName =
   | "pistol" | "shotgun" | "smg" | "rifle"
   | "hit" | "kill" | "hurt" | "reload" | "switch" | "dash"
   | "pickup" | "nuke" | "waveStart" | "waveCleared"
-  | "impact" | "spit" | "charge" | "explosion" | "gameOver" | "click";
+  | "impact" | "spit" | "charge" | "explosion" | "combo" | "heartbeat" | "gameOver" | "click";
 
 /** Sound effects synthesized with Web Audio, so no audio files are needed. */
 export class Sfx {
   muted = readStorage(STORAGE_KEYS.muted) === "1";
+  musicOff = readStorage(STORAGE_KEYS.musicOff) === "1";
+  /** Exists after the first click or key press. */
+  music: Music | null = null;
   private context: AudioContext | null = null;
+  private output: AudioNode | null = null;
   private noise: AudioBuffer | null = null;
 
   /** Browsers only allow sound after a click or key press, so call this from one. */
   unlock(): void {
     try {
-      this.context ??= new AudioContext();
-      void this.context.resume();
+      if (!this.context) this.start(new AudioContext());
+      if (!document.hidden) void this.context?.resume();
     } catch {
       // The game is playable without sound.
     }
   }
 
+  private start(context: AudioContext): void {
+    this.context = context;
+    // Evens out the volume when many sounds play at once.
+    this.output = context.createDynamicsCompressor();
+    this.output.connect(context.destination);
+    const music = new Music(context, this.output);
+    this.music = music;
+    music.setEnabled(!this.muted && !this.musicOff);
+    window.setInterval(() => {
+      if (context.state === "running") music.schedule(context.currentTime + 0.25);
+    }, 60);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) void context.suspend();
+      else void context.resume();
+    });
+  }
+
+  toggleMusic(): void {
+    this.musicOff = !this.musicOff;
+    writeStorage(STORAGE_KEYS.musicOff, this.musicOff ? "1" : "0");
+    this.music?.setEnabled(!this.muted && !this.musicOff);
+  }
+
   toggleMute(): void {
     this.muted = !this.muted;
+    this.music?.setEnabled(!this.muted && !this.musicOff);
     writeStorage(STORAGE_KEYS.muted, this.muted ? "1" : "0");
   }
 
@@ -87,6 +116,12 @@ export class Sfx {
         this.burst(context, 0.3, 0.32, 600);
         this.tone(context, "sine", 120, 30, 0.4, 0.25);
         break;
+      case "combo":
+        this.tone(context, "square", 620, 1240, 0.18, 0.06);
+        break;
+      case "heartbeat":
+        this.tone(context, "sine", 75, 45, 0.16, 0.4);
+        break;
       case "waveStart":
         this.tone(context, "sawtooth", 165, 220, 0.5, 0.08);
         break;
@@ -106,7 +141,7 @@ export class Sfx {
     const gain = context.createGain();
     gain.gain.setValueAtTime(volume, context.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + seconds);
-    gain.connect(context.destination);
+    gain.connect(this.output ?? context.destination);
     return gain;
   }
 

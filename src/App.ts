@@ -1,10 +1,11 @@
-import { BOSS, PERK_CHOICES, PICKUPS, WEAPON_ORDER, type PerkId } from "./config/gameConfig";
+import { BOSS, LOW_HEALTH, PERK_CHOICES, PICKUPS, WEAPON_ORDER, type PerkId } from "./config/gameConfig";
 import { Input } from "./Input";
 import { loadHighScore } from "./sim/ScoreSystem";
 import { Simulation, type GameEvent } from "./sim/Simulation";
 import { GameUI } from "./ui/GameUI";
 import { Sfx, type SoundName } from "./utils/Sfx";
 import { GameView } from "./view/GameView";
+import type { Models } from "./view/models";
 
 type State = "menu" | "playing" | "paused" | "perks" | "over";
 
@@ -23,14 +24,16 @@ export class App {
   private readonly sfx = new Sfx();
   private readonly ui = new GameUI((action, value) => this.act(action, value));
   private lastTime = 0;
+  private heartbeatMs = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.view = new GameView(canvas);
+  constructor(canvas: HTMLCanvasElement, numbersCanvas: HTMLCanvasElement, models: Models) {
+    this.view = new GameView(canvas, numbersCanvas, models);
     this.input = new Input(canvas, (step) => {
       if (this.state === "playing") this.sim.cycleWeapon(step);
     });
     this.sim = this.newRun();
     this.ui.setMuted(this.sfx.muted);
+    this.ui.setMusic(!this.sfx.musicOff);
     this.openMenu();
 
     window.addEventListener("keydown", (event) => this.onKey(event));
@@ -48,6 +51,7 @@ export class App {
   private act(action: string, value?: string): void {
     this.sfx.unlock();
     if (action === "sound") this.toggleSound();
+    if (action === "music") this.toggleMusic();
     this.sfx.play("click");
     if (action === "start") this.start();
     else if (action === "resume") this.resume();
@@ -94,12 +98,18 @@ export class App {
     this.ui.setMuted(this.sfx.muted);
   }
 
+  private toggleMusic(): void {
+    this.sfx.toggleMusic();
+    this.ui.setMusic(!this.sfx.musicOff);
+  }
+
   private onKey(event: KeyboardEvent): void {
     this.sfx.unlock();
     // Stops a held dash key from pressing a menu button that appears meanwhile.
     if (event.code === "Space" && (this.state === "playing" || event.repeat)) event.preventDefault();
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === "KeyM") this.toggleSound();
+    if (event.code === "KeyN") this.toggleMusic();
     if (event.code === "KeyR" && this.state === "playing") this.sim.reload();
     if (event.code === "Space" || event.code === "ShiftLeft" || event.code === "ShiftRight") {
       if (this.state === "playing") this.sim.dash(this.input.moveX, this.input.moveY);
@@ -140,9 +150,34 @@ export class App {
       // Each sound plays once per frame, or a nuke would be deafening.
       for (const sound of new Set(events.map(soundFor))) this.sfx.play(sound);
       this.ui.update(sim);
+      this.beatHeart(elapsed);
     }
+    this.updateMusic();
     this.view.render(this.sim, this.state === "paused" || this.state === "perks" ? 0 : elapsed, this.state === "menu");
   };
+
+  /** A heartbeat while health is low, faster as it gets lower. */
+  private beatHeart(elapsed: number): void {
+    const { health, maxHealth } = this.sim.player;
+    const ratio = health / maxHealth;
+    if (health === 0 || ratio > LOW_HEALTH) {
+      this.heartbeatMs = 0;
+      return;
+    }
+    this.heartbeatMs -= elapsed;
+    if (this.heartbeatMs > 0) return;
+    this.heartbeatMs = 500 + (ratio / LOW_HEALTH) * 500;
+    this.sfx.play("heartbeat");
+  }
+
+  private updateMusic(): void {
+    const { sim, state } = this;
+    const inRun = state !== "menu" && state !== "over";
+    const zombies = inRun ? sim.zombies.length : 0;
+    let intensity: 0 | 1 | 2 | 3 = 0;
+    if (inRun) intensity = sim.breakMs > 0 ? 1 : sim.boss || zombies >= 25 ? 3 : 2;
+    this.sfx.music?.setMood({ intensity, zombies, quiet: state === "paused" || state === "perks" });
+  }
 
   private handle(event: GameEvent): void {
     this.view.handle(event);
@@ -151,6 +186,7 @@ export class App {
       this.ui.announce(PICKUPS[event.kind].name);
       if (event.kind === "nuke") this.ui.flashBlast();
     }
+    if (event.type === "combo") this.ui.announce(`${event.count} kill combo!`);
     if (event.type === "waveStart") {
       this.ui.announce(event.isBoss ? `Wave ${event.wave}: ${BOSS.name}` : `Wave ${event.wave}`);
     }

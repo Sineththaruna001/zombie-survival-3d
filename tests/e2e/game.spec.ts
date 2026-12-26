@@ -270,3 +270,29 @@ test("a boss wave shows the boss's health, which drops when it is shot", async (
     .toBeLessThan(0.95);
   await page.mouse.up();
 });
+
+test("low health warns, and quick kills show a combo", async ({ page }) => {
+  await startGame(page);
+  await expect(page.locator("#low-health")).toBeHidden();
+  await page.evaluate(() => {
+    const { sim } = (window as any).__app;
+    sim.player.health = 20;
+    for (let i = 0; i < 12; i++) sim.addZombie("walker", sim.player.x + 200 + i * 5, sim.player.y);
+    sim.addPickup("nuke", sim.player.x, sim.player.y);
+  });
+  await expect(page.locator("#low-health")).toBeVisible();
+  await expect(page.locator("#combo-count")).toHaveText("12 combo");
+  await expect(page.locator("#combo-multiplier")).toHaveText("Score x1.5");
+  await page.evaluate(() => ((window as any).__app.sim.player.health = 100));
+  await expect(page.locator("#low-health")).toBeHidden();
+  await expect(page.locator("#combo")).toBeHidden();
+});
+
+test("the music setting is remembered", async ({ page }) => {
+  await page.getByRole("button", { name: "Music: on" }).click();
+  await expect(page.locator("#music")).toHaveText("Music: off");
+  await page.reload();
+  await expect(page.locator("#music")).toHaveText("Music: off");
+  await page.keyboard.press("n");
+  await expect(page.locator("#music")).toHaveText("Music: on");
+});

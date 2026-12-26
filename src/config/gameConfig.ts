@@ -160,7 +160,7 @@ export interface Obstacle {
 }
 
 const car = (x: number, y: number, upright = false): Obstacle =>
-  ({ kind: "car", x, y, width: upright ? 58 : 128, height: upright ? 128 : 58 });
+  ({ kind: "car", x, y, width: upright ? 68 : 150, height: upright ? 150 : 68 });
 const barricade = (x: number, y: number, upright = false): Obstacle =>
   ({ kind: "barricade", x, y, width: upright ? 22 : 96, height: upright ? 96 : 22 });
 
@@ -173,6 +173,19 @@ export const OBSTACLES: readonly Obstacle[] = [
   barricade(700, 980, true), barricade(1700, 800, true), barricade(1000, 220), barricade(1420, 1620),
   barricade(230, 900, true), barricade(2170, 960, true), barricade(1400, 250), barricade(960, 1600)
 ];
+
+/** Kills in quick succession multiply the points of the next ones. */
+export const COMBO = {
+  /** Time to get the next kill. */
+  windowMs: 3000,
+  /** The multiplier grows each time this many kills are reached. */
+  step: 10,
+  bonusPerStep: 0.5,
+  maxMultiplier: 3
+} as const;
+
+/** Below this share of health the game warns the player. */
+export const LOW_HEALTH = 0.3;
 
 export const WAVES = {
   startSize: 10,
@@ -203,5 +216,6 @@ export const DIFFICULTY = {
 
 export const STORAGE_KEYS = {
   highScore: "zombie-survival-3d.highScore",
-  muted: "zombie-survival-3d.muted"
+  muted: "zombie-survival-3d.muted",
+  musicOff: "zombie-survival-3d.musicOff"
 } as const;

@@ -3,8 +3,10 @@ import { OBSTACLES } from "../config/gameConfig";
 import type { GameEvent, Simulation } from "../sim/Simulation";
 import type { Point } from "../sim/geometry";
 import { createCity, createObstacles } from "./city";
+import { DamageNumbers } from "./DamageNumbers";
 import { EffectsView } from "./EffectsView";
 import { HordeView } from "./HordeView";
+import type { Models } from "./models";
 import { PickupsView } from "./PickupsView";
 import { PlayerView } from "./PlayerView";
 import { ThreatsView } from "./ThreatsView";
@@ -20,8 +22,9 @@ export class GameView {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(45, 1, 1, 140);
   private readonly sun = new THREE.DirectionalLight(0xcfdcff, 2.5);
-  private readonly player = new PlayerView();
-  private readonly horde = new HordeView();
+  private readonly player: PlayerView;
+  private readonly horde: HordeView;
+  private readonly numbers: DamageNumbers;
   private readonly effects = new EffectsView();
   private readonly pickups = new PickupsView();
   private readonly threats = new ThreatsView();
@@ -35,7 +38,10 @@ export class GameView {
   private shake = 0;
   private menuTime = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, numbersCanvas: HTMLCanvasElement, models: Models) {
+    this.player = new PlayerView(models);
+    this.horde = new HordeView(models);
+    this.numbers = new DamageNumbers(numbersCanvas);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.shadowMap.enabled = true;
 
@@ -49,8 +55,8 @@ export class GameView {
     Object.assign(this.sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
     this.scene.add(this.sun, this.sun.target);
 
-    this.scene.add(createCity(), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
-    this.scene.add(this.threats.group, createObstacles(OBSTACLES));
+    this.scene.add(createCity(models.props), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
+    this.scene.add(this.threats.group, createObstacles(OBSTACLES, models.props));
     this.resize();
     window.addEventListener("resize", () => this.resize());
   }
@@ -59,6 +65,7 @@ export class GameView {
   reset(sim: Simulation): void {
     this.horde.clear();
     this.effects.clear();
+    this.numbers.clear();
     this.pickups.clear();
     this.threats.clear();
     this.shake = 0;
@@ -73,9 +80,11 @@ export class GameView {
         break;
       case "hit":
         this.effects.bleed(event.x, event.y, 4);
+        this.numbers.add(event.zombie.id, event.zombie, event.damage, false);
         break;
       case "kill":
         this.horde.addCorpse(event.zombie);
+        if (event.damage > 0) this.numbers.add(event.zombie.id, event.zombie, event.damage, true);
         this.effects.bleed(event.zombie.x, event.zombie.y, 16);
         this.effects.stain(event.zombie.x, event.zombie.y);
         break;
@@ -117,6 +126,7 @@ export class GameView {
     this.sun.position.copy(this.focus).add(SUN_OFFSET);
     this.sun.target.position.copy(this.focus);
     this.renderer.render(this.scene, this.camera);
+    this.numbers.update(deltaMs, this.toScreen, this.calm.matches);
   }
 
   /** The simulation point under a screen position, measured at gun height. */
@@ -129,11 +139,11 @@ export class GameView {
   }
 
   /** Where a simulation point appears on screen, in pixels. */
-  toScreen(x: number, y: number, height = GUN_HEIGHT): Point {
+  readonly toScreen = (x: number, y: number, height = GUN_HEIGHT): Point => {
     const rect = this.canvas.getBoundingClientRect();
     const p = this.scratch.set(toX(x), height, toZ(y)).project(this.camera);
     return { x: ((p.x + 1) / 2) * rect.width, y: ((1 - p.y) / 2) * rect.height };
-  }
+  };
 
   /** Whether any part of a zombie standing here could be on screen. */
   readonly isVisible = (x: number, y: number): boolean => {
@@ -165,6 +175,7 @@ export class GameView {
     const { innerWidth: width, innerHeight: height } = window;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height);
+    this.numbers.resize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / Math.max(1, height);
     // Narrow windows see less to the sides, so move the camera back a little.
     this.cameraDistance = THREE.MathUtils.clamp(1.4 / this.camera.aspect, 1, 1.45);

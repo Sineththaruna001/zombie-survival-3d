@@ -112,7 +112,7 @@ describe("pickups", () => {
     for (let i = 0; i < 20; i++) sim.addZombie("brute", 100 + i * 60, 100);
     sim.addPickup("nuke", sim.player.x, sim.player.y);
     expect(count(run(sim, 50), "kill")).toBe(20);
-    expect([sim.zombies.length, sim.score.score]).toEqual([0, 1000]);
+    expect([sim.zombies.length, sim.score.score]).toEqual([0, 1300]); // Includes the combo bonus.
   });
 
   it("disappear after a while", () => {

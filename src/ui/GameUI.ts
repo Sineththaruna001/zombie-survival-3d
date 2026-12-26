@@ -1,4 +1,4 @@
-import { BOSS, PERKS, WEAPON_ORDER, WEAPONS, type PerkId } from "../config/gameConfig";
+import { BOSS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS, type PerkId } from "../config/gameConfig";
 import type { Simulation } from "../sim/Simulation";
 import { formatTime } from "../utils/format";
 
@@ -24,6 +24,9 @@ export class GameUI {
   private readonly blast = find("blast");
   private readonly dashBar = find("dash-bar");
   private readonly toast = find("toast");
+  private readonly lowHealth = find("low-health");
+  private readonly combo = find("combo");
+  private readonly comboBar = find("combo-bar");
   private readonly bossPanel = find("boss");
   private readonly bossBar = find("boss-bar");
   private readonly slots = WEAPON_ORDER.map((id, i) => {
@@ -50,6 +53,7 @@ export class GameUI {
   show(name: ScreenName | null): void {
     for (const [key, element] of Object.entries(this.screens)) element.hidden = key !== name;
     this.hud.hidden = name === "menu";
+    if (name === "menu") this.lowHealth.hidden = true;
     // Perks are not focused, because Space and Enter could be mid-press.
     if (name && name !== "perks") this.screens[name].querySelector("button")?.focus();
   }
@@ -57,7 +61,7 @@ export class GameUI {
   /** Buttons start disabled, so frantic clicking at the end of a run does not skip the results. */
   showGameOver({ score, wave }: Simulation, isRecord: boolean): void {
     find("over-score").textContent = `Score ${score.score}`;
-    find("over-stats").textContent = `Wave ${wave} | Survived ${formatTime(score.elapsedMs)} | Kills ${score.kills}`;
+    find("over-stats").textContent = `Wave ${wave} | Survived ${formatTime(score.elapsedMs)} | Kills ${score.kills} | Best combo ${score.bestCombo}`;
     const best = find("over-best");
     best.textContent = isRecord ? "New high score!" : `High score ${score.highScore}`;
     best.classList.toggle("record", isRecord);
@@ -112,6 +116,10 @@ export class GameUI {
     find("menu-best").textContent = `High score: ${value}`;
   }
 
+  setMusic(on: boolean): void {
+    find("music").textContent = `Music: ${on ? "on" : "off"}`;
+  }
+
   setMuted(muted: boolean): void {
     find("sound").textContent = `Sound: ${muted ? "off" : "on"}`;
     find("muted").hidden = !muted;
@@ -132,6 +140,13 @@ export class GameUI {
     this.bar.style.transform = `scaleX(${ratio})`;
     this.bar.dataset.level = ratio > 0.5 ? "good" : ratio > 0.25 ? "low" : "critical";
     this.text("health-text", `${player.health} / ${player.maxHealth}`);
+    this.lowHealth.hidden = ratio > LOW_HEALTH || player.health === 0;
+    this.combo.hidden = score.combo < 3;
+    this.comboBar.style.transform = `scaleX(${score.comboLeftMs / COMBO.windowMs})`;
+    if (!this.combo.hidden) {
+      this.text("combo-count", `${score.combo} combo`);
+      this.text("combo-multiplier", score.multiplier > 1 ? `Score x${score.multiplier}` : "");
+    }
     const dashReady = player.dashCooldownMs === 0;
     this.dashBar.style.transform = `scaleX(${1 - player.dashCooldownMs / sim.dashCooldownTotalMs})`;
     this.text("dash-text", dashReady ? "Dash ready" : "Dash");
