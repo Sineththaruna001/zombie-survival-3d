@@ -1,0 +1,169 @@
+import { BOSS, PERK_CHOICES, PICKUPS, WEAPON_ORDER, type PerkId } from "./config/gameConfig";
+import { Input } from "./Input";
+import { loadHighScore } from "./sim/ScoreSystem";
+import { Simulation, type GameEvent } from "./sim/Simulation";
+import { GameUI } from "./ui/GameUI";
+import { Sfx, type SoundName } from "./utils/Sfx";
+import { GameView } from "./view/GameView";
+
+type State = "menu" | "playing" | "paused" | "perks" | "over";
+
+function soundFor(event: GameEvent): SoundName {
+  if (event.type === "shoot") return event.weapon;
+  if (event.type === "pickup" && event.kind === "nuke") return "nuke";
+  return event.type;
+}
+
+/** Connects input, simulation, view, sound and UI, and runs the main loop. */
+export class App {
+  state: State = "menu";
+  sim: Simulation;
+  readonly view: GameView;
+  private readonly input: Input;
+  private readonly sfx = new Sfx();
+  private readonly ui = new GameUI((action, value) => this.act(action, value));
+  private lastTime = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.view = new GameView(canvas);
+    this.input = new Input(canvas, (step) => {
+      if (this.state === "playing") this.sim.cycleWeapon(step);
+    });
+    this.sim = this.newRun();
+    this.ui.setMuted(this.sfx.muted);
+    this.openMenu();
+
+    window.addEventListener("keydown", (event) => this.onKey(event));
+    window.addEventListener("pointerdown", () => this.sfx.unlock());
+    window.addEventListener("blur", () => this.pause());
+    requestAnimationFrame(this.frame);
+  }
+
+  private newRun(): Simulation {
+    const sim = new Simulation(this.view.isVisible);
+    this.view.reset(sim);
+    return sim;
+  }
+
+  private act(action: string, value?: string): void {
+    this.sfx.unlock();
+    if (action === "sound") this.toggleSound();
+    this.sfx.play("click");
+    if (action === "start") this.start();
+    else if (action === "resume") this.resume();
+    else if (action === "menu") this.openMenu();
+    else if (action === "perk") this.choosePerk(value as PerkId);
+  }
+
+  private start(): void {
+    this.sim = this.newRun();
+    this.input.clear();
+    this.state = "playing";
+    this.ui.show(null);
+  }
+
+  private pause(): void {
+    if (this.state !== "playing") return;
+    this.state = "paused";
+    this.ui.show("pause");
+  }
+
+  private resume(): void {
+    if (this.state !== "paused") return;
+    this.input.clear();
+    this.state = "playing";
+    this.ui.show(null);
+  }
+
+  /** Held keys are kept, so the player can keep running straight after choosing. */
+  private choosePerk(id: PerkId | undefined): void {
+    if (this.state !== "perks" || !id || !this.sim.choosePerk(id)) return;
+    this.state = "playing";
+    this.ui.show(null);
+  }
+
+  private openMenu(): void {
+    this.sim = this.newRun();
+    this.state = "menu";
+    this.ui.setHighScore(loadHighScore());
+    this.ui.show("menu");
+  }
+
+  private toggleSound(): void {
+    this.sfx.toggleMute();
+    this.ui.setMuted(this.sfx.muted);
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    this.sfx.unlock();
+    // Stops a held dash key from pressing a menu button that appears meanwhile.
+    if (event.code === "Space" && (this.state === "playing" || event.repeat)) event.preventDefault();
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === "KeyM") this.toggleSound();
+    if (event.code === "KeyR" && this.state === "playing") this.sim.reload();
+    if (event.code === "Space" || event.code === "ShiftLeft" || event.code === "ShiftRight") {
+      if (this.state === "playing") this.sim.dash(this.input.moveX, this.input.moveY);
+    }
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
+    if (digit) this.onDigit(Number(digit[1]));
+    if (event.code === "KeyP" || event.code === "Escape") {
+      if (this.state === "playing") this.pause();
+      else this.resume();
+    }
+  }
+
+  private onDigit(digit: number): void {
+    if (this.state === "playing" && digit <= WEAPON_ORDER.length) {
+      this.sim.selectWeapon(WEAPON_ORDER[digit - 1]);
+    } else if (this.state === "perks" && digit <= PERK_CHOICES && this.ui.perksReady) {
+      this.sfx.play("click");
+      this.choosePerk(this.sim.perkChoices[digit - 1]);
+    }
+  }
+
+  private readonly frame = (now: number): void => {
+    requestAnimationFrame(this.frame);
+    // Limit long frames, so a stall cannot jump the game far ahead.
+    const elapsed = Math.min(Math.max(0, now - this.lastTime), 50);
+    this.lastTime = now;
+
+    if (this.state === "playing") {
+      const { input, sim } = this;
+      const aim = this.view.aimPoint(input.pointerX, input.pointerY);
+      const events = sim.update(elapsed, {
+        moveX: input.moveX,
+        moveY: input.moveY,
+        aim: aim ?? { x: sim.player.x + 1, y: sim.player.y },
+        fire: input.firing
+      });
+      for (const event of events) this.handle(event);
+      // Each sound plays once per frame, or a nuke would be deafening.
+      for (const sound of new Set(events.map(soundFor))) this.sfx.play(sound);
+      this.ui.update(sim);
+    }
+    this.view.render(this.sim, this.state === "paused" || this.state === "perks" ? 0 : elapsed, this.state === "menu");
+  };
+
+  private handle(event: GameEvent): void {
+    this.view.handle(event);
+    if (event.type === "hurt") this.ui.flashHurt();
+    if (event.type === "pickup") {
+      this.ui.announce(PICKUPS[event.kind].name);
+      if (event.kind === "nuke") this.ui.flashBlast();
+    }
+    if (event.type === "waveStart") {
+      this.ui.announce(event.isBoss ? `Wave ${event.wave}: ${BOSS.name}` : `Wave ${event.wave}`);
+    }
+    if (event.type === "waveCleared") {
+      this.ui.announce(`Wave ${event.wave} cleared`);
+      // Nothing is left to choose once every perk is at its highest rank.
+      if (event.choices.length === 0) return;
+      this.state = "perks";
+      this.ui.showPerks(this.sim, event.choices);
+    }
+    if (event.type === "gameOver") {
+      this.state = "over";
+      this.ui.showGameOver(this.sim, event.isRecord);
+    }
+  }
+}

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101810" />
+    <meta name="description" content="Zombie Survival - A 3D browser survival game." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Zombie Survival 3D - Last Stand</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hurt"></div>
+    <div id="blast"></div>
+
+    <div id="hud" hidden>
+      <div class="corner">
+        <div class="health">
+          <div id="health-bar"></div>
+          <span id="health-text"></span>
+        </div>
+        <div class="dash">
+          <div id="dash-bar"></div>
+          <span id="dash-text"></span>
+        </div>
+        <div id="ammo"></div>
+        <div id="muted" hidden>Muted (M)</div>
+      </div>
+      <div class="middle">
+        <div id="timer"></div>
+        <div id="wave"></div>
+        <div id="power-ups"></div>
+      </div>
+      <div class="corner right">
+        <div id="score"></div>
+        <div id="best"></div>
+      </div>
+      <div id="boss" hidden>
+        <div id="boss-name"></div>
+        <div class="boss-track"><div id="boss-bar"></div></div>
+      </div>
+      <div id="toast" role="status"></div>
+      <div id="weapons"></div>
+    </div>
+
+    <main id="menu" class="screen" hidden>
+      <h1>Zombie Survival</h1>
+      <p class="subtitle">Last Stand</p>
+      <p>The city has fallen. Fight off each wave, and use the wrecks for cover.</p>
+      <button data-action="start">Start game</button>
+      <p id="menu-best" class="record"></p>
+      <dl>
+        <dt>WASD / arrows</dt><dd>Move</dd>
+        <dt>Mouse</dt><dd>Aim</dd>
+        <dt>Left click</dt><dd>Shoot (hold)</dd>
+        <dt>1-4 / wheel</dt><dd>Switch weapon</dd>
+        <dt>Space / Shift</dt><dd>Dash</dd>
+        <dt>R</dt><dd>Reload</dd>
+        <dt>P / Esc</dt><dd>Pause</dd>
+        <dt>M</dt><dd>Sound</dd>
+      </dl>
+      <button id="sound" class="quiet" data-action="sound"></button>
+    </main>
+
+    <section id="pause" class="screen" hidden>
+      <h2>Paused</h2>
+      <button data-action="resume">Resume</button>
+      <button class="quiet" data-action="menu">Main menu</button>
+    </section>
+
+    <section id="perks" class="screen" hidden>
+      <h2 id="perks-title"></h2>
+      <p>Choose an upgrade</p>
+      <div id="perk-list"></div>
+    </section>
+
+    <section id="over" class="screen" hidden>
+      <h2 class="danger">You died</h2>
+      <p id="over-score" class="big"></p>
+      <p id="over-stats"></p>
+      <p id="over-best"></p>
+      <button data-action="start">Play again</button>
+      <button class="quiet" data-action="menu">Main menu</button>
+    </section>
+
+    <p id="failed" class="screen" hidden>
+      The game could not start. It needs WebGL 2, so try an up-to-date browser with hardware
+      acceleration turned on.
+    </p>
+    <noscript>This game needs JavaScript.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

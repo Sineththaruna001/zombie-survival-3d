@@ -1,0 +1,207 @@
+/**
+ * All gameplay tuning values live here. Times are ms, speeds units/s, distances units.
+ * The simulation is flat (x, y). The view turns it into 3D metres using UNITS_PER_METRE.
+ */
+export const UNITS_PER_METRE = 32;
+
+export const WORLD = { width: 2400, height: 1800 } as const;
+
+export const PLAYER = {
+  speed: 240,
+  maxHealth: 100,
+  radius: 17,
+  invulnerabilityMs: 600
+} as const;
+
+/** A quick burst of movement. The player cannot be hurt during it. */
+export const DASH = { speed: 950, durationMs: 160, cooldownMs: 2500 } as const;
+
+export interface WeaponType {
+  name: string;
+  fireIntervalMs: number;
+  bulletSpeed: number;
+  bulletDamage: number;
+  bulletLifetimeMs: number;
+  spreadRadians: number;
+  /** Bullets per shot. One shot always uses one round. */
+  pellets: number;
+  /** How many zombies one bullet can hit. */
+  maxTargets: number;
+  magazineSize: number;
+  reloadMs: number;
+}
+
+export type WeaponId = "pistol" | "shotgun" | "smg" | "rifle";
+
+/** In slot order: the first weapon is key 1. */
+export const WEAPONS: Record<WeaponId, WeaponType> = {
+  pistol: {
+    name: "Pistol", fireIntervalMs: 160, bulletSpeed: 760, bulletDamage: 25, bulletLifetimeMs: 900,
+    spreadRadians: 0.04, pellets: 1, maxTargets: 1, magazineSize: 24, reloadMs: 1200
+  },
+  shotgun: {
+    name: "Shotgun", fireIntervalMs: 750, bulletSpeed: 760, bulletDamage: 16, bulletLifetimeMs: 420,
+    spreadRadians: 0.22, pellets: 7, maxTargets: 1, magazineSize: 6, reloadMs: 1700
+  },
+  smg: {
+    name: "SMG", fireIntervalMs: 75, bulletSpeed: 760, bulletDamage: 14, bulletLifetimeMs: 650,
+    spreadRadians: 0.11, pellets: 1, maxTargets: 1, magazineSize: 40, reloadMs: 1500
+  },
+  rifle: {
+    name: "Rifle", fireIntervalMs: 650, bulletSpeed: 1250, bulletDamage: 80, bulletLifetimeMs: 900,
+    spreadRadians: 0.01, pellets: 1, maxTargets: 4, magazineSize: 8, reloadMs: 1800
+  }
+};
+
+export const WEAPON_ORDER = Object.keys(WEAPONS) as WeaponId[];
+export const BULLET_RADIUS = 4;
+/** Pause before a weapon can fire after switching to it. */
+export const WEAPON_SWITCH_MS = 200;
+
+export type PickupKind = "health" | "rapidFire" | "doubleDamage" | "nuke";
+
+/** Weights set how often each kind is chosen when a zombie drops something. */
+export const PICKUPS: Record<PickupKind, { name: string; weight: number }> = {
+  health: { name: "Health pack", weight: 45 },
+  rapidFire: { name: "Rapid fire", weight: 25 },
+  doubleDamage: { name: "Double damage", weight: 25 },
+  nuke: { name: "Nuke", weight: 5 }
+};
+
+export const PICKUP_RULES = {
+  radius: 24,
+  lifetimeMs: 12_000,
+  maxOnGround: 8,
+  healAmount: 30,
+  powerUpMs: 8000,
+  rapidFireMultiplier: 2,
+  damageMultiplier: 2
+} as const;
+
+export type PerkId = "damage" | "fireRate" | "reload" | "magazine" | "health" | "regen" | "speed" | "dash";
+
+/** Offered after each wave. `amount` is the bonus per rank (a fraction, health points or a rate). */
+export const PERKS: Record<PerkId, { name: string; description: string; maxRank: number; amount: number }> = {
+  damage: { name: "Hollow points", description: "+15% damage", maxRank: 5, amount: 0.15 },
+  fireRate: { name: "Light trigger", description: "+12% fire rate", maxRank: 3, amount: 0.12 },
+  reload: { name: "Fast hands", description: "20% shorter reloads", maxRank: 3, amount: 0.2 },
+  magazine: { name: "Extended mags", description: "+30% magazine size", maxRank: 3, amount: 0.3 },
+  health: { name: "Body armor", description: "+25 max health, and heal 25", maxRank: 4, amount: 25 },
+  regen: { name: "Second wind", description: "Recover 1 health every 2 seconds", maxRank: 3, amount: 0.5 },
+  speed: { name: "Running shoes", description: "+8% movement speed", maxRank: 3, amount: 0.08 },
+  dash: { name: "Adrenaline", description: "20% shorter dash cooldown", maxRank: 3, amount: 0.2 }
+};
+
+export const PERK_CHOICES = 3;
+/** Short immunity after choosing a perk, to find your bearings again. */
+export const PERK_GRACE_MS = 800;
+
+export interface ZombieType {
+  health: number;
+  speed: number;
+  damage: number;
+  points: number;
+  radius: number;
+  /** Chance from 0 to 1 of leaving a pickup when shot. */
+  dropChance: number;
+}
+
+export type ZombieKind = "walker" | "runner" | "brute" | "spitter" | "exploder" | "boss";
+
+export const ZOMBIES: Record<ZombieKind, ZombieType> = {
+  walker: { health: 50, speed: 85, damage: 10, points: 10, radius: 16, dropChance: 0.08 },
+  runner: { health: 25, speed: 160, damage: 8, points: 15, radius: 13, dropChance: 0.1 },
+  brute: { health: 200, speed: 60, damage: 25, points: 50, radius: 25, dropChance: 0.4 },
+  spitter: { health: 40, speed: 75, damage: 8, points: 25, radius: 16, dropChance: 0.12 },
+  /** Hurts by exploding, not by touch. */
+  exploder: { health: 35, speed: 125, damage: 0, points: 20, radius: 18, dropChance: 0.1 },
+  /** Always drops a health pack and a power-up. */
+  boss: { health: 1500, speed: 70, damage: 35, points: 500, radius: 44, dropChance: 1 }
+};
+
+export const SPIT = { radius: 8, speed: 300, damage: 12, lifetimeMs: 2000 } as const;
+
+export const SPITTER = { range: 260, windupMs: 450, cooldownMs: 2200 } as const;
+
+export const EXPLODER = {
+  /** Lights its fuse this close to the player. */
+  triggerDistance: 62,
+  fuseMs: 650,
+  blastRadius: 95,
+  playerDamage: 30,
+  zombieDamage: 60
+} as const;
+
+export const BOSS = {
+  name: "The Butcher",
+  attackRange: 520,
+  windupMs: 800,
+  cooldownMs: 3200,
+  chargeSpeed: 440,
+  chargeMs: 850,
+  /** Longer when a charge ends in a wall, so luring it into cover pays off. */
+  recoverMs: 400,
+  crashStunMs: 1800,
+  volleySize: 7,
+  volleySpread: 1.1,
+  /** Extra health each time it returns, as a fraction. */
+  healthPerReturn: 0.5,
+  /** A nuke hurts the boss but does not kill it outright. */
+  nukeDamage: 600
+} as const;
+
+export interface Obstacle {
+  kind: "car" | "barricade";
+  /** Center. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const car = (x: number, y: number, upright = false): Obstacle =>
+  ({ kind: "car", x, y, width: upright ? 58 : 128, height: upright ? 128 : 58 });
+const barricade = (x: number, y: number, upright = false): Obstacle =>
+  ({ kind: "barricade", x, y, width: upright ? 22 : 96, height: upright ? 96 : 22 });
+
+/** Blocks movement, bullets and explosions. Gaps must be at least 100 wide, so the boss fits. */
+export const OBSTACLES: readonly Obstacle[] = [
+  car(860, 700), car(1540, 660, true), car(1500, 1130), car(900, 1180, true),
+  car(1200, 420), car(1210, 1420), car(520, 900, true), car(1890, 920, true),
+  car(400, 400), car(2010, 420, true), car(380, 1420, true), car(2000, 1390),
+  barricade(700, 520), barricade(1720, 480, true), barricade(1700, 1290), barricade(680, 1350, true),
+  barricade(700, 980, true), barricade(1700, 800, true), barricade(1000, 220), barricade(1420, 1620),
+  barricade(230, 900, true), barricade(2170, 960, true), barricade(1400, 250), barricade(960, 1600)
+];
+
+export const WAVES = {
+  startSize: 10,
+  sizePerWave: 4,
+  maxSize: 90,
+  bossEvery: 5,
+  bossWaveSize: 0.5,
+  breakMs: 6000,
+  /** Pause between the announcement and the first zombie. */
+  firstSpawnMs: 800
+} as const;
+
+export const SPAWN = {
+  startIntervalMs: 1500,
+  minIntervalMs: 350,
+  startMaxAlive: 12,
+  maxAlive: 70,
+  /** Zombies appear at the nearest hidden spot between these distances from the player. */
+  minDistance: 420,
+  maxDistance: 1200
+} as const;
+
+export const DIFFICULTY = {
+  speedPerWave: 0.04,
+  maxSpeedMultiplier: 1.4,
+  healthPerWave: 0.08
+} as const;
+
+export const STORAGE_KEYS = {
+  highScore: "zombie-survival-3d.highScore",
+  muted: "zombie-survival-3d.muted"
+} as const;
