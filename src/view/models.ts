@@ -7,6 +7,7 @@ export type ZombieModelName = (typeof ZOMBIE_MODELS)[number];
 export interface Models {
   survivor: GLTF;
   props: THREE.Object3D;
+  cars: THREE.Object3D;
   zombies: Record<ZombieModelName, GLTF>;
 }
 
@@ -14,10 +15,11 @@ export interface Models {
 export async function loadModels(): Promise<Models> {
   const loader = new GLTFLoader();
   const load = (name: string) => loader.loadAsync(`${import.meta.env.BASE_URL}assets/models/${name}.glb`);
-  const [survivor, props, ...zombies] = await Promise.all(["survivor", "props", ...ZOMBIE_MODELS].map(load));
+  const [survivor, props, cars, ...zombies] = await Promise.all(["survivor", "props", "cars", ...ZOMBIE_MODELS].map(load));
   return {
     survivor,
     props: props.scene,
+    cars: cars.scene,
     zombies: Object.fromEntries(ZOMBIE_MODELS.map((name, i) => [name, zombies[i]])) as Models["zombies"]
   };
 }

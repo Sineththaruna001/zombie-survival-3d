@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { UNITS_PER_METRE, type CarModel, type Obstacle } from "../config/gameConfig";
 import { createCars, type CarPlacement } from "./cars";
-import { placeProp, type Placement, type PropName } from "./models";
+import { placeProp, type Models, type Placement, type PropName } from "./models";
 import { toX, toZ, WORLD_DEPTH, WORLD_WIDTH } from "./space";
 
 const ROAD = 5.5;
@@ -35,7 +35,7 @@ function addMerged(
 }
 
 /** Builds the abandoned city: ground and roads inside the play area, everything tall outside it. */
-export function createCity(props: THREE.Object3D): THREE.Group {
+export function createCity({ props, cars }: Models): THREE.Group {
   const city = new THREE.Group();
   const random = seeded(7);
   const between = (min: number, max: number) => min + random() * (max - min);
@@ -85,16 +85,22 @@ export function createCity(props: THREE.Object3D): THREE.Group {
   }
   addMerged(city, barriers, lambert(0x8a8f8a));
 
-  addScenery(city, props, edgeX, edgeZ);
+  addScenery(city, props, cars, edgeX, edgeZ);
   addBuildings(city, edgeX, edgeZ, between);
   return city;
 }
 
 /** Abandoned cars block the four road exits, with containers and litter behind the barriers. */
-function addScenery(city: THREE.Group, props: THREE.Object3D, edgeX: number, edgeZ: number): void {
+function addScenery(
+  city: THREE.Group,
+  props: THREE.Object3D,
+  cars: THREE.Object3D,
+  edgeX: number,
+  edgeZ: number
+): void {
   const add = (name: PropName, places: [number, number, number][]) =>
     city.add(placeProp(props, name, places.map(([x, z, turn]) => ({ x, z, turn }))));
-  city.add(createCars({
+  city.add(createCars(cars, {
     truck: [{ x: -1.7, z: -edgeZ - 3.6, turn: 0.35 }, { x: edgeX + 3.6, z: -0.8, turn: 1.9 }],
     sedan: [{ x: 2.2, z: -edgeZ - 3.4, turn: 2.7 }, { x: -edgeX - 3.6, z: 0.9, turn: 1.25 }],
     crossover: [{ x: -1.9, z: edgeZ + 3.2, turn: 1.1 }, { x: 2.7, z: edgeZ + 3.8, turn: 2.2 }]
@@ -113,9 +119,9 @@ function addScenery(city: THREE.Group, props: THREE.Object3D, edgeX: number, edg
 }
 
 /** Draws the cars and barricades of the simulation at their exact size and place. */
-export function createObstacles(obstacles: readonly Obstacle[], props: THREE.Object3D): THREE.Group {
+export function createObstacles(obstacles: readonly Obstacle[], { props, cars }: Models): THREE.Group {
   const group = new THREE.Group();
-  const cars: Record<CarModel, CarPlacement[]> = { truck: [], sedan: [], crossover: [] };
+  const parked: Record<CarModel, CarPlacement[]> = { truck: [], sedan: [], crossover: [] };
   const barriers: Placement[] = [];
   obstacles.forEach((o, i) => {
     const alongX = o.width > o.height;
@@ -126,7 +132,7 @@ export function createObstacles(obstacles: readonly Obstacle[], props: THREE.Obj
     if (o.model) {
       // Facing either way along its length, so they look less alike.
       const turn = (alongX ? Math.PI / 2 : 0) + (i % 4 < 2 ? Math.PI : 0);
-      cars[o.model].push({ x, z, turn });
+      parked[o.model].push({ x, z, turn });
       return;
     }
     const count = 3;
@@ -140,7 +146,7 @@ export function createObstacles(obstacles: readonly Obstacle[], props: THREE.Obj
       });
     }
   });
-  group.add(createCars(cars));
+  group.add(createCars(cars, parked));
   if (barriers.length > 0) group.add(placeProp(props, "PlasticBarrier", barriers));
   return group;
 }

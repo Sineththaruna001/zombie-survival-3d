@@ -3,6 +3,7 @@ import { OBSTACLES } from "../config/gameConfig";
 import type { GameEvent, Simulation } from "../sim/Simulation";
 import type { Point } from "../sim/geometry";
 import { createCity, createObstacles } from "./city";
+import { addReflections } from "./cars";
 import { DamageNumbers } from "./DamageNumbers";
 import { EffectsView } from "./EffectsView";
 import { HordeView } from "./HordeView";
@@ -46,6 +47,7 @@ export class GameView {
     this.renderer.shadowMap.enabled = true;
 
     this.scene.background = new THREE.Color(NIGHT);
+    addReflections(this.renderer, models.cars);
     this.scene.fog = new THREE.Fog(NIGHT, 24, 62);
     this.scene.add(new THREE.HemisphereLight(0xb4c8d4, 0x4a5a42, 2.3));
 
@@ -55,8 +57,8 @@ export class GameView {
     Object.assign(this.sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
     this.scene.add(this.sun, this.sun.target);
 
-    this.scene.add(createCity(models.props), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
-    this.scene.add(this.threats.group, createObstacles(OBSTACLES, models.props));
+    this.scene.add(createCity(models), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
+    this.scene.add(this.threats.group, createObstacles(OBSTACLES, models));
     this.resize();
     window.addEventListener("resize", () => this.resize());
   }
