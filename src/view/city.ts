@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { UNITS_PER_METRE, type Obstacle } from "../config/gameConfig";
+import { UNITS_PER_METRE, type CarModel, type Obstacle } from "../config/gameConfig";
+import { createCars, type CarPlacement } from "./cars";
 import { placeProp, type Placement, type PropName } from "./models";
 import { toX, toZ, WORLD_DEPTH, WORLD_WIDTH } from "./space";
 
@@ -89,15 +90,15 @@ export function createCity(props: THREE.Object3D): THREE.Group {
   return city;
 }
 
-const VEHICLES = ["Vehicle_Pickup", "Vehicle_Sports"] as const;
-
-/** Wrecked vehicles block the four road exits, with containers and litter behind the barriers. */
+/** Abandoned cars block the four road exits, with containers and litter behind the barriers. */
 function addScenery(city: THREE.Group, props: THREE.Object3D, edgeX: number, edgeZ: number): void {
   const add = (name: PropName, places: [number, number, number][]) =>
     city.add(placeProp(props, name, places.map(([x, z, turn]) => ({ x, z, turn }))));
-  add("Vehicle_Truck", [[-1.7, -edgeZ - 3.6, 0.35], [edgeX + 3.6, -0.8, 1.9]]);
-  add("Vehicle_Sports", [[2.2, -edgeZ - 3.4, 2.7], [-edgeX - 3.6, 0.9, 1.25]]);
-  add("Vehicle_Pickup", [[-1.5, edgeZ + 3.2, 1.1], [2.4, edgeZ + 3.8, 2.2]]);
+  city.add(createCars({
+    truck: [{ x: -1.7, z: -edgeZ - 3.6, turn: 0.35 }, { x: edgeX + 3.6, z: -0.8, turn: 1.9 }],
+    sedan: [{ x: 2.2, z: -edgeZ - 3.4, turn: 2.7 }, { x: -edgeX - 3.6, z: 0.9, turn: 1.25 }],
+    crossover: [{ x: -1.9, z: edgeZ + 3.2, turn: 1.1 }, { x: 2.7, z: edgeZ + 3.8, turn: 2.2 }]
+  }));
   add("Container_Red", [[-15, -edgeZ - 2.6, Math.PI], [24, -edgeZ - 2.6, 0.1], [edgeX + 2.8, 14, Math.PI / 2]]);
   add("Container_Green", [[-21.5, -edgeZ - 2.7, 0], [-edgeX - 2.8, -15, Math.PI / 2], [edgeX + 2.8, -17, 1.5]]);
   add("StreetLights", [
@@ -114,7 +115,7 @@ function addScenery(city: THREE.Group, props: THREE.Object3D, edgeX: number, edg
 /** Draws the cars and barricades of the simulation at their exact size and place. */
 export function createObstacles(obstacles: readonly Obstacle[], props: THREE.Object3D): THREE.Group {
   const group = new THREE.Group();
-  const vehicles: Record<(typeof VEHICLES)[number], Placement[]> = { Vehicle_Pickup: [], Vehicle_Sports: [] };
+  const cars: Record<CarModel, CarPlacement[]> = { truck: [], sedan: [], crossover: [] };
   const barriers: Placement[] = [];
   obstacles.forEach((o, i) => {
     const alongX = o.width > o.height;
@@ -122,10 +123,10 @@ export function createObstacles(obstacles: readonly Obstacle[], props: THREE.Obj
     const z = toZ(o.y);
     const length = Math.max(o.width, o.height) / UNITS_PER_METRE;
     const depth = Math.min(o.width, o.height) / UNITS_PER_METRE;
-    if (o.kind === "car") {
+    if (o.model) {
       // Facing either way along its length, so they look less alike.
       const turn = (alongX ? Math.PI / 2 : 0) + (i % 4 < 2 ? Math.PI : 0);
-      vehicles[VEHICLES[i % 2]].push({ x, z, turn, size: [depth, 1.62, length] });
+      cars[o.model].push({ x, z, turn });
       return;
     }
     const count = 3;
@@ -139,7 +140,7 @@ export function createObstacles(obstacles: readonly Obstacle[], props: THREE.Obj
       });
     }
   });
-  for (const name of VEHICLES) if (vehicles[name].length > 0) group.add(placeProp(props, name, vehicles[name]));
+  group.add(createCars(cars));
   if (barriers.length > 0) group.add(placeProp(props, "PlasticBarrier", barriers));
   return group;
 }

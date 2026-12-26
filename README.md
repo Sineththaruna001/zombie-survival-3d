@@ -13,6 +13,9 @@ npm run dev
 
 Open the URL it prints, usually http://localhost:5173.
 
+To play from other devices on the same trusted network, run `npm run dev:network` and open the
+"Network" address that starts with `192.168` (yours may start with `10.` or `172.`).
+
 | Control | Action |
 |---|---|
 | WASD / arrow keys | Move |

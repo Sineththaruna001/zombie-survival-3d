@@ -29,7 +29,7 @@ export function toLambert(material: THREE.Material | THREE.Material[]): THREE.Me
 }
 
 export type PropName =
-  | "Vehicle_Pickup" | "Vehicle_Sports" | "Vehicle_Truck" | "PlasticBarrier" | "Container_Red"
+  | "PlasticBarrier" | "Container_Red"
   | "Container_Green" | "StreetLights" | "FireHydrant" | "TrashBag_2" | "Barrel" | "Wheels_Stack"
   | "TrafficCone_2";
 

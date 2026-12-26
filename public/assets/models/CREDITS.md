@@ -6,3 +6,5 @@ https://quaternius.com/packs/zombieapocalypsekit.html
 
 They were changed for this game: fewer triangles, unused animations and weapons removed, and
 converted to `.glb`.
+
+The cars are not from this kit. They are original models built in code (`src/view/cars.ts`).

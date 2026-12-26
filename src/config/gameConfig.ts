@@ -150,8 +150,18 @@ export const BOSS = {
   nukeDamage: 600
 } as const;
 
+/** Length and width of each car, in world units. */
+export const CARS = {
+  truck: { length: 182, width: 70 },
+  sedan: { length: 151, width: 66 },
+  crossover: { length: 151, width: 68 }
+} as const;
+export type CarModel = keyof typeof CARS;
+
 export interface Obstacle {
   kind: "car" | "barricade";
+  /** Only for cars. */
+  model?: CarModel;
   /** Center. */
   x: number;
   y: number;
@@ -159,16 +169,18 @@ export interface Obstacle {
   height: number;
 }
 
-const car = (x: number, y: number, upright = false): Obstacle =>
-  ({ kind: "car", x, y, width: upright ? 68 : 150, height: upright ? 150 : 68 });
+const car = (model: CarModel, x: number, y: number, upright = false): Obstacle => {
+  const { length, width } = CARS[model];
+  return { kind: "car", model, x, y, width: upright ? width : length, height: upright ? length : width };
+};
 const barricade = (x: number, y: number, upright = false): Obstacle =>
   ({ kind: "barricade", x, y, width: upright ? 22 : 96, height: upright ? 96 : 22 });
 
 /** Blocks movement, bullets and explosions. Gaps must be at least 100 wide, so the boss fits. */
 export const OBSTACLES: readonly Obstacle[] = [
-  car(860, 700), car(1540, 660, true), car(1500, 1130), car(900, 1180, true),
-  car(1200, 420), car(1210, 1420), car(520, 900, true), car(1890, 920, true),
-  car(400, 400), car(2010, 420, true), car(380, 1420, true), car(2000, 1390),
+  car("truck", 860, 700), car("sedan", 1540, 660, true), car("crossover", 1500, 1130), car("sedan", 900, 1180, true),
+  car("crossover", 1200, 420), car("truck", 1210, 1420), car("sedan", 520, 900, true), car("truck", 1890, 920, true),
+  car("truck", 400, 400), car("crossover", 2010, 420, true), car("crossover", 380, 1420, true), car("sedan", 2000, 1390),
   barricade(700, 520), barricade(1720, 480, true), barricade(1700, 1290), barricade(680, 1350, true),
   barricade(700, 980, true), barricade(1700, 800, true), barricade(1000, 220), barricade(1420, 1620),
   barricade(230, 900, true), barricade(2170, 960, true), barricade(1400, 250), barricade(960, 1600)
