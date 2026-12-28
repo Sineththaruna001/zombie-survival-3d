@@ -111,7 +111,8 @@ export class PlayerView {
     this.character.stopFlinch();
   }
 
-  update(player: PlayerState, isOver: boolean, deltaMs: number): void {
+  /** Unarmed players stand relaxed, without a gun. */
+  update(player: PlayerState, isOver: boolean, deltaMs: number, isArmed = true): void {
     this.group.position.set(toX(player.x), 0, toZ(player.y));
     this.body.rotation.y = -player.angle;
     // The rules stop when the player dies, so someone who died in the air still has to fall.
@@ -125,7 +126,9 @@ export class PlayerView {
     this.lastX = player.x;
     this.lastY = player.y;
     const { character } = this;
-    if (isOver) character.play("Death");
+    character.grip.visible = isArmed;
+    if (!isArmed) character.play("Idle");
+    else if (isOver) character.play("Death");
     else if (player.dashMs > 0 || player.jumpMs > 0) character.play("Jump_Idle");
     else if (player.moving) character.play("Run_Gun", forward < -0.2 ? -1.25 : 1.25);
     else character.play("Idle_Gun");

@@ -77,8 +77,12 @@ test("the chosen character plays the run and is remembered", async ({ page }) =>
   await expect(chosen).toContainText("Hazmat");
   await page.keyboard.press("ArrowLeft");
   await expect(chosen).toContainText("Nora");
+  // Guns appear only once the run starts.
+  const isArmed = () => page.evaluate(() => (window as any).__app.view.player.character.grip.visible as boolean);
+  await expect.poll(isArmed).toBe(false);
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.locator("#hud")).toBeVisible();
+  await expect.poll(isArmed).toBe(true);
   await page.keyboard.press("2");
   await expect.poll(visible).toEqual([["nora", ["shotgun"]]]);
 

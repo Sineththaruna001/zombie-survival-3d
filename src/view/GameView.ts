@@ -100,14 +100,14 @@ export class GameView {
     const { width, height } = PORTRAIT;
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height, false);
-    const camera = new THREE.PerspectiveCamera(24, width / height, 0.1, 60);
-    camera.position.set(2.3, 1.75, -2.6).add(this.focus);
-    camera.lookAt(this.focus.x + 0.25, 1.38, this.focus.z);
+    const camera = new THREE.PerspectiveCamera(18, width / height, 0.1, 60);
+    camera.position.set(3.1, 1.65, 1.3).add(this.focus);
+    camera.lookAt(this.focus.x, 1.42, this.focus.z);
     this.placeSun();
     const pictures = CHARACTER_ORDER.map((id) => {
       this.player.setCharacter(id);
       this.player.setWeapon(weapon);
-      this.player.update(player, false, 0);
+      this.player.update(player, false, 0, false);
       this.renderer.render(this.scene, camera);
       return [id, this.canvas.toDataURL("image/jpeg", 0.9)];
     });
@@ -159,7 +159,7 @@ export class GameView {
   render(sim: Simulation, deltaMs: number, shot: Shot): void {
     const { player } = sim;
     this.player.setWeapon(sim.weapon);
-    this.player.update(player, sim.isOver, deltaMs);
+    this.player.update(player, sim.isOver, deltaMs, shot !== "character");
     if (player.dashMs > 0 && deltaMs > 0) this.effects.kickUpDust(player.x, player.y);
     this.pickups.update(sim.pickups, deltaMs);
     this.threats.update(sim.spits, sim.zombies, deltaMs);
