@@ -21,6 +21,8 @@ test.afterEach(({ page }) => {
 
 async function startGame(page: Page, spawning = false) {
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page.locator("#hud")).toBeVisible();
   if (!spawning) await page.evaluate(() => ((window as any).__app.sim.untilSpawnMs = Infinity));
 }
@@ -54,8 +56,37 @@ const addZombie = (page: Page, dx: number, dy: number, kind = "walker") =>
 
 test("clicking start begins a run without firing", async ({ page }) => {
   await page.getByRole("button", { name: "Start game" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(async () => (await state(page)).elapsed).toBeGreaterThan(300);
   expect((await state(page)).ammo).toBe(24);
+});
+
+test("the chosen character plays the run and is remembered", async ({ page }) => {
+  const chosen = page.locator("#character-list [aria-pressed=true]");
+  // The character on screen holds the visible gun.
+  const visible = () =>
+    page.evaluate(() => {
+      const { characters } = (window as any).__app.view.player;
+      return [...characters]
+        .filter(([, { model }]: any) => model.visible)
+        .map(([id, { grip }]: any) => [id, grip.children.filter((gun: any) => gun.visible).map((gun: any) => gun.name)]);
+    });
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(chosen).toContainText("Matt");
+  await page.getByRole("button", { name: "Sam" }).click();
+  await expect(chosen).toContainText("Sam");
+  await page.keyboard.press("ArrowLeft");
+  await expect(chosen).toContainText("Lis");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator("#hud")).toBeVisible();
+  await page.keyboard.press("2");
+  await expect.poll(visible).toEqual([["lis", ["shotgun"]]]);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(chosen).toContainText("Lis");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#menu")).toBeVisible();
 });
 
 test("WASD and arrow keys move the player the right way on screen", async ({ page }) => {

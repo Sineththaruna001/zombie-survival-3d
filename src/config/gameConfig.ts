@@ -261,7 +261,19 @@ export const DIFFICULTY = {
   healthPerWave: 0.08
 } as const;
 
+export type CharacterId = "matt" | "lis" | "sam";
+
+/** Who the player can be. They only look different. */
+export const CHARACTERS: Record<CharacterId, { name: string }> = {
+  matt: { name: "Matt" },
+  lis: { name: "Lis" },
+  sam: { name: "Sam" }
+};
+
+export const CHARACTER_ORDER = Object.keys(CHARACTERS) as CharacterId[];
+
 export const STORAGE_KEYS = {
+  character: "zombie-survival-3d.character",
   highScore: "zombie-survival-3d.highScore",
   muted: "zombie-survival-3d.muted",
   musicOff: "zombie-survival-3d.musicOff"

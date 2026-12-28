@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { CHARACTER_ORDER, type CharacterId } from "../config/gameConfig";
 
 const ZOMBIE_MODELS = ["zombie-basic", "zombie-ribcage", "zombie-chubby", "zombie-arm"] as const;
 export type ZombieModelName = (typeof ZOMBIE_MODELS)[number];
 
 export interface Models {
-  survivor: GLTF;
+  characters: Record<CharacterId, GLTF>;
   props: THREE.Object3D;
   cars: THREE.Object3D;
   /** One child per weapon, named after it. The grip is at 0. */
@@ -17,11 +18,15 @@ export interface Models {
 export async function loadModels(): Promise<Models> {
   const loader = new GLTFLoader();
   const load = (name: string) => loader.loadAsync(`${import.meta.env.BASE_URL}assets/models/${name}.glb`);
-  const [survivor, props, cars, guns, ...zombies] = await Promise.all(
-    ["survivor", "props", "cars", "guns", ...ZOMBIE_MODELS].map(load)
-  );
+  const [props, cars, guns, characters, zombies] = await Promise.all([
+    load("props"),
+    load("cars"),
+    load("guns"),
+    Promise.all(CHARACTER_ORDER.map((id) => load(`character-${id}`))),
+    Promise.all(ZOMBIE_MODELS.map(load))
+  ]);
   return {
-    survivor,
+    characters: Object.fromEntries(CHARACTER_ORDER.map((id, i) => [id, characters[i]])) as Models["characters"],
     props: props.scene,
     cars: cars.scene,
     guns: guns.scene,

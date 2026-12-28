@@ -1,14 +1,13 @@
 import * as THREE from "three";
-import { JUMP, type WeaponId } from "../config/gameConfig";
+import { CHARACTER_ORDER, JUMP, type CharacterId, type WeaponId } from "../config/gameConfig";
 import { jumpHeight, type PlayerState } from "../sim/Simulation";
-import { toLambert, type Models } from "./models";
+import { CharacterModel } from "./CharacterModel";
+import type { Models } from "./models";
 import { SHOT_COLORS } from "./ShotsView";
 import { GUN_HEIGHT, toX, toZ } from "./space";
 
 const FLASH_MS = 70;
-const HEIGHT = 1.85;
 const HURT_MS = 320;
-const HURT_RED = new THREE.Color(0xd01408);
 /** The middle of each muzzle, in metres from the grip (up, forward). */
 const MUZZLES: Record<WeaponId, [number, number]> = {
   pistol: [0.21, 0.48],
@@ -17,46 +16,26 @@ const MUZZLES: Record<WeaponId, [number, number]> = {
   rifle: [-0.02, 1.03]
 };
 
-/** The survivor, their gun and flashlight. */
+/** The player's character, their gun and flashlight. */
 export class PlayerView {
   readonly group = new THREE.Group();
   private readonly body = new THREE.Group();
   private readonly guns = new Map<WeaponId, THREE.Object3D>();
-  private readonly mixer: THREE.AnimationMixer;
-  private readonly actions = new Map<string, THREE.AnimationAction>();
-  private current = "";
+  private readonly characters: Map<CharacterId, CharacterModel>;
+  private character: CharacterModel;
   private readonly muzzleLight = new THREE.PointLight(0xffffff, 0, 9);
-  private readonly model: THREE.Object3D;
   private readonly muzzle = new THREE.Object3D();
   private flashMs = 0;
   private hurtMs = 0;
   private readonly hurtAxis = new THREE.Vector3();
-  private readonly materials: THREE.MeshLambertMaterial[] = [];
   private lastX = 0;
   private lastY = 0;
 
-  constructor({ survivor, guns }: Models) {
-    const model = survivor.scene;
-    const bounds = new THREE.Box3().setFromObject(model);
-    model.scale.setScalar(HEIGHT / bounds.max.y);
-    // The model faces +Z, and angle 0 in the simulation is +X.
-    model.rotation.y = Math.PI / 2;
-    model.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      const material = toLambert(child.material);
-      child.material = material;
-      this.materials.push(material);
-      child.castShadow = child.receiveShadow = true;
-      // The pose moves outside the bounds of the resting model.
-      child.frustumCulled = false;
-    });
-    this.body.add(model);
-    this.model = model;
+  constructor({ characters, guns }: Models) {
+    this.characters = new Map(CHARACTER_ORDER.map((id) => [id, new CharacterModel(characters[id])]));
+    for (const { model } of this.characters.values()) this.body.add(model);
+    this.character = this.characters.get(CHARACTER_ORDER[0])!;
 
-    const grip = model.getObjectByName("Grip");
-    if (!grip) throw new Error("The survivor has no grip for the guns");
-    // The guns are in metres, but the hand is scaled with the survivor.
-    grip.scale.setScalar(1 / model.scale.x);
     for (const id of Object.keys(MUZZLES) as WeaponId[]) {
       const gun = guns.getObjectByName(id);
       if (!gun) throw new Error(`Missing gun ${id}`);
@@ -66,18 +45,8 @@ export class PlayerView {
         child.receiveShadow = true;
         child.frustumCulled = false;
       });
-      grip.add(gun);
       this.guns.set(id, gun);
     }
-    this.mixer = new THREE.AnimationMixer(model);
-    // The flinch is added on top of whatever the player is doing.
-    const flinch = survivor.animations.find(({ name }) => name === "HitReact")!;
-    THREE.AnimationUtils.makeClipAdditive(flinch);
-    for (const clip of survivor.animations) this.actions.set(clip.name, this.mixer.clipAction(clip));
-    const death = this.actions.get("Death")!;
-    death.setLoop(THREE.LoopOnce, 1);
-    death.clampWhenFinished = true;
-    this.actions.get("HitReact")!.setLoop(THREE.LoopOnce, 1);
 
     this.muzzleLight.position.set(1.4, GUN_HEIGHT + 0.4, 0);
 
@@ -87,8 +56,15 @@ export class PlayerView {
     this.body.add(this.muzzleLight, flashlight, flashlight.target);
 
     this.group.add(this.body);
+    this.setCharacter(CHARACTER_ORDER[0]);
     this.setWeapon("pistol");
-    this.play("Idle_Gun");
+  }
+
+  /** Hands the guns over to another character. */
+  setCharacter(id: CharacterId): void {
+    this.character = this.characters.get(id)!;
+    for (const each of this.characters.values()) each.model.visible = each === this.character;
+    this.character.grip.add(...this.guns.values());
   }
 
   setWeapon(id: WeaponId): void {
@@ -101,8 +77,12 @@ export class PlayerView {
     this.muzzleLight.color.copy(SHOT_COLORS[id]);
   }
 
-  /** Lasts until the next setWeapon. Drawing every gun once while loading avoids a stutter when first switching. */
-  showAllGuns(): void {
+  /**
+   * Lasts until the next setCharacter and setWeapon. Drawing everything once while loading avoids a stutter
+   * when first switching.
+   */
+  showAll(): void {
+    for (const { model } of this.characters.values()) model.visible = true;
     for (const gun of this.guns.values()) gun.visible = true;
     this.muzzle.removeFromParent();
   }
@@ -122,13 +102,13 @@ export class PlayerView {
     this.hurtMs = HURT_MS;
     // Tips over away from the blow.
     this.hurtAxis.set(Math.sin(angle), 0, -Math.cos(angle));
-    this.actions.get("HitReact")!.reset().play();
+    this.character.flinch();
   }
 
   /** Forgets the last hit when a new run starts. */
   reset(): void {
     this.hurtMs = 0;
-    this.actions.get("HitReact")!.stop();
+    this.character.stopFlinch();
   }
 
   update(player: PlayerState, isOver: boolean, deltaMs: number): void {
@@ -144,32 +124,23 @@ export class PlayerView {
       (player.x - this.lastX) * Math.cos(player.angle) + (player.y - this.lastY) * Math.sin(player.angle);
     this.lastX = player.x;
     this.lastY = player.y;
-    if (isOver) this.play("Death");
-    else if (player.dashMs > 0 || player.jumpMs > 0) this.play("Jump_Idle");
-    else if (player.moving) {
-      this.play("Run_Gun");
-      if (deltaMs > 0) this.actions.get("Run_Gun")!.timeScale = forward < -0.2 ? -1.25 : 1.25;
-    } else this.play("Idle_Gun");
-    this.mixer.update(deltaMs / 1000);
+    const { character } = this;
+    if (isOver) character.play("Death");
+    else if (player.dashMs > 0 || player.jumpMs > 0) character.play("Jump_Idle");
+    else if (player.moving) character.play("Run_Gun", forward < -0.2 ? -1.25 : 1.25);
+    else character.play("Idle_Gun");
 
     this.hurtMs = Math.max(0, this.hurtMs - deltaMs);
     const pain = this.hurtMs / HURT_MS;
     // Rises fast and settles slowly.
     this.group.quaternion.setFromAxisAngle(this.hurtAxis, isOver ? 0 : Math.sin(pain ** 2 * Math.PI) * 0.3);
-    for (const material of this.materials) material.emissive.copy(HURT_RED).multiplyScalar(pain * 0.75);
+    character.update(deltaMs, pain);
 
     this.flashMs = Math.max(0, this.flashMs - deltaMs);
     this.muzzleLight.intensity = 40 * (this.flashMs / FLASH_MS);
 
     // Blink while briefly immune, after the flinch has been seen. The lights must stay on: when their number
     // changes, every material is rebuilt and the game stutters.
-    this.model.visible = isOver || pain > 0 || Math.floor(player.invulnerableMs / 80) % 2 === 0;
-  }
-
-  private play(name: string): void {
-    if (this.current === name) return;
-    this.actions.get(this.current)?.fadeOut(0.12);
-    this.actions.get(name)!.reset().fadeIn(this.current ? 0.12 : 0).play();
-    this.current = name;
+    character.model.visible = isOver || pain > 0 || Math.floor(player.invulnerableMs / 80) % 2 === 0;
   }
 }

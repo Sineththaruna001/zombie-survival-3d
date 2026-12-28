@@ -54,7 +54,7 @@
       <h1>Zombie Survival</h1>
       <p class="subtitle">Last Stand</p>
       <p>The city has fallen. Fight off each wave, and use the wrecks for cover.</p>
-      <button data-action="start">Start game</button>
+      <button data-action="characters">Start game</button>
       <p id="menu-best" class="record"></p>
       <dl>
         <dt>WASD / arrows</dt><dd>Move</dd>
@@ -72,6 +72,17 @@
         <button id="music" class="quiet" data-action="music"></button>
       </div>
     </main>
+
+    <section id="characters" class="screen" hidden>
+      <h2>Choose your character</h2>
+      <div class="bottom">
+        <div id="character-list" role="group" aria-label="Characters"></div>
+        <div class="row">
+          <button class="quiet" data-action="menu">Back</button>
+          <button data-action="start" data-first>Play</button>
+        </div>
+      </div>
+    </section>
 
     <section id="pause" class="screen" hidden>
       <h2>Paused</h2>

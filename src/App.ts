@@ -1,13 +1,17 @@
-import { BOSS, LOW_HEALTH, PERK_CHOICES, PICKUPS, WEAPON_ORDER, type PerkId } from "./config/gameConfig";
+import {
+  BOSS, CHARACTER_ORDER, LOW_HEALTH, PERK_CHOICES, PICKUPS, STORAGE_KEYS, WEAPON_ORDER,
+  type CharacterId, type PerkId
+} from "./config/gameConfig";
 import { Input } from "./Input";
 import { loadHighScore } from "./sim/ScoreSystem";
 import { Simulation, type GameEvent } from "./sim/Simulation";
 import { GameUI } from "./ui/GameUI";
 import { Sfx, type SoundName } from "./utils/Sfx";
+import { readStorage, writeStorage } from "./utils/storage";
 import { GameView } from "./view/GameView";
 import type { Models } from "./view/models";
 
-type State = "menu" | "playing" | "paused" | "perks" | "over";
+type State = "menu" | "characters" | "playing" | "paused" | "perks" | "over";
 
 function soundFor(event: GameEvent): SoundName {
   if (event.type === "shoot") return event.weapon;
@@ -23,6 +27,7 @@ export class App {
   private readonly input: Input;
   private readonly sfx = new Sfx();
   private readonly ui = new GameUI((action, value) => this.act(action, value));
+  private character = CHARACTER_ORDER.find((id) => id === readStorage(STORAGE_KEYS.character)) ?? CHARACTER_ORDER[0];
   private lastTime = 0;
   private heartbeatMs = 0;
 
@@ -32,6 +37,8 @@ export class App {
       if (this.state === "playing") this.sim.cycleWeapon(step);
     });
     this.sim = this.newRun();
+    this.ui.addCharacters(this.view.takePortraits(this.sim));
+    this.chooseCharacter(this.character);
     this.ui.setMuted(this.sfx.muted);
     this.ui.setMusic(!this.sfx.musicOff);
     this.openMenu();
@@ -54,6 +61,8 @@ export class App {
     if (action === "music") this.toggleMusic();
     this.sfx.play("click");
     if (action === "start") this.start();
+    else if (action === "characters") this.openCharacters();
+    else if (action === "character") this.chooseCharacter(value as CharacterId);
     else if (action === "resume") this.resume();
     else if (action === "menu") this.openMenu();
     else if (action === "perk") this.choosePerk(value as PerkId);
@@ -93,6 +102,18 @@ export class App {
     this.ui.show("menu");
   }
 
+  private openCharacters(): void {
+    this.state = "characters";
+    this.ui.show("characters");
+  }
+
+  private chooseCharacter(id: CharacterId): void {
+    this.character = id;
+    writeStorage(STORAGE_KEYS.character, id);
+    this.view.setCharacter(id);
+    this.ui.setCharacter(id);
+  }
+
   private toggleSound(): void {
     this.sfx.toggleMute();
     this.ui.setMuted(this.sfx.muted);
@@ -105,8 +126,9 @@ export class App {
 
   private onKey(event: KeyboardEvent): void {
     this.sfx.unlock();
-    // Stops a held jump key from pressing a menu button that appears meanwhile.
+    // Stops a held key from pressing a menu button that appears meanwhile.
     if (event.code === "Space" && (this.state === "playing" || event.repeat)) event.preventDefault();
+    if (event.code === "Enter" && event.repeat) event.preventDefault();
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === "KeyM") this.toggleSound();
     if (event.code === "KeyN") this.toggleMusic();
@@ -121,6 +143,17 @@ export class App {
       if (this.state === "playing") this.pause();
       else this.resume();
     }
+    if (this.state === "characters") {
+      if (event.code === "Escape") this.openMenu();
+      const step = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[event.code];
+      if (step) this.stepCharacter(step);
+    }
+  }
+
+  private stepCharacter(step: number): void {
+    const count = CHARACTER_ORDER.length;
+    this.sfx.play("click");
+    this.chooseCharacter(CHARACTER_ORDER[(CHARACTER_ORDER.indexOf(this.character) + step + count) % count]);
   }
 
   private onDigit(digit: number): void {
@@ -129,6 +162,9 @@ export class App {
     } else if (this.state === "perks" && digit <= PERK_CHOICES && this.ui.perksReady) {
       this.sfx.play("click");
       this.choosePerk(this.sim.perkChoices[digit - 1]);
+    } else if (this.state === "characters" && digit <= CHARACTER_ORDER.length) {
+      this.sfx.play("click");
+      this.chooseCharacter(CHARACTER_ORDER[digit - 1]);
     }
   }
 
@@ -154,7 +190,9 @@ export class App {
       this.beatHeart(elapsed);
     }
     this.updateMusic();
-    this.view.render(this.sim, this.state === "paused" || this.state === "perks" ? 0 : elapsed, this.state === "menu");
+    const isFrozen = this.state === "paused" || this.state === "perks";
+    const shot = this.state === "menu" ? "menu" : this.state === "characters" ? "character" : "run";
+    this.view.render(this.sim, isFrozen ? 0 : elapsed, shot);
   };
 
   /** A heartbeat while health is low, faster as it gets lower. */
@@ -173,7 +211,7 @@ export class App {
 
   private updateMusic(): void {
     const { sim, state } = this;
-    const inRun = state !== "menu" && state !== "over";
+    const inRun = state !== "menu" && state !== "characters" && state !== "over";
     const zombies = inRun ? sim.zombies.length : 0;
     let intensity: 0 | 1 | 2 | 3 = 0;
     if (inRun) intensity = sim.breakMs > 0 ? 1 : sim.boss || zombies >= 25 ? 3 : 2;

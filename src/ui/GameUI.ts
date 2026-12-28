@@ -1,8 +1,11 @@
-import { BOSS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS, type PerkId } from "../config/gameConfig";
+import {
+  BOSS, CHARACTER_ORDER, CHARACTERS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS,
+  type CharacterId, type PerkId
+} from "../config/gameConfig";
 import type { Simulation } from "../sim/Simulation";
 import { formatTime } from "../utils/format";
 
-export type ScreenName = "menu" | "pause" | "perks" | "over";
+export type ScreenName = "menu" | "characters" | "pause" | "perks" | "over";
 
 function find<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -14,6 +17,7 @@ function find<T extends HTMLElement = HTMLElement>(id: string): T {
 export class GameUI {
   private readonly screens = {
     menu: find("menu"),
+    characters: find("characters"),
     pause: find("pause"),
     perks: find("perks"),
     over: find("over")
@@ -52,10 +56,34 @@ export class GameUI {
   /** Shows one screen, or only the HUD when given null. */
   show(name: ScreenName | null): void {
     for (const [key, element] of Object.entries(this.screens)) element.hidden = key !== name;
-    this.hud.hidden = name === "menu";
+    this.hud.hidden = name === "menu" || name === "characters";
     if (name === "menu") this.lowHealth.hidden = true;
     // Perks are not focused, because Space and Enter could be mid-press.
-    if (name && name !== "perks") this.screens[name].querySelector("button")?.focus();
+    if (!name || name === "perks") return;
+    const screen = this.screens[name];
+    (screen.querySelector<HTMLElement>("[data-first]") ?? screen.querySelector("button"))?.focus();
+  }
+
+  addCharacters(pictures: Record<CharacterId, string>): void {
+    const cards = CHARACTER_ORDER.map((id, i) => {
+      const card = document.createElement("button");
+      card.dataset.action = "character";
+      card.dataset.value = id;
+      const picture = document.createElement("img");
+      picture.src = pictures[id];
+      picture.alt = "";
+      const name = document.createElement("span");
+      name.textContent = `${i + 1}. ${CHARACTERS[id].name}`;
+      card.append(picture, name);
+      return card;
+    });
+    find("character-list").replaceChildren(...cards);
+  }
+
+  setCharacter(id: CharacterId): void {
+    for (const card of find("character-list").querySelectorAll("button")) {
+      card.setAttribute("aria-pressed", String(card.dataset.value === id));
+    }
   }
 
   /** Buttons start disabled, so frantic clicking at the end of a run does not skip the results. */

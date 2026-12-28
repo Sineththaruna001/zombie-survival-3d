@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { OBSTACLES } from "../config/gameConfig";
+import { CHARACTER_ORDER, OBSTACLES, type CharacterId } from "../config/gameConfig";
 import type { GameEvent, Simulation } from "../sim/Simulation";
 import type { Point } from "../sim/geometry";
 import { createCity, createObstacles, LAMP_BULBS } from "./city";
@@ -18,6 +18,11 @@ import { fromX, fromZ, GUN_HEIGHT, toX, toZ } from "./space";
 const CAMERA_OFFSET = new THREE.Vector3(0, 17, 10.5);
 const SUN_OFFSET = new THREE.Vector3(-9, 20, 7);
 const NIGHT = 0x16211c;
+/** Size of the character pictures, in pixels. */
+const PORTRAIT = { width: 260, height: 300 };
+
+/** Where the camera looks from: above the run, around the menu, or at the chosen character. */
+export type Shot = "run" | "menu" | "character";
 
 /** Owns everything drawn in 3D. Reads the simulation but never changes it. */
 export class GameView {
@@ -67,7 +72,7 @@ export class GameView {
     this.scene.add(this.shots.group);
     this.scene.add(this.threats.group, createObstacles(OBSTACLES, models));
     this.resize();
-    this.player.showAllGuns();
+    this.player.showAll();
     this.renderer.render(this.scene, this.camera);
     window.addEventListener("resize", () => this.resize());
   }
@@ -84,6 +89,30 @@ export class GameView {
     this.shake = 0;
     this.focus.set(toX(sim.player.x), 0, toZ(sim.player.y));
     this.placeCamera();
+  }
+
+  setCharacter(id: CharacterId): void {
+    this.player.setCharacter(id);
+  }
+
+  /** Takes a picture of every character. Afterwards the last one is still chosen. */
+  takePortraits({ player, weapon }: Simulation): Record<CharacterId, string> {
+    const { width, height } = PORTRAIT;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    const camera = new THREE.PerspectiveCamera(24, width / height, 0.1, 60);
+    camera.position.set(3.1, 1.75, 1.5).add(this.focus);
+    camera.lookAt(this.focus.x + 0.25, 0.85, this.focus.z);
+    this.placeSun();
+    const pictures = CHARACTER_ORDER.map((id) => {
+      this.player.setCharacter(id);
+      this.player.setWeapon(weapon);
+      this.player.update(player, false, 0);
+      this.renderer.render(this.scene, camera);
+      return [id, this.canvas.toDataURL("image/jpeg", 0.9)];
+    });
+    this.resize();
+    return Object.fromEntries(pictures) as Record<CharacterId, string>;
   }
 
   handle(event: GameEvent): void {
@@ -127,7 +156,7 @@ export class GameView {
     }
   }
 
-  render(sim: Simulation, deltaMs: number, inMenu: boolean): void {
+  render(sim: Simulation, deltaMs: number, shot: Shot): void {
     const { player } = sim;
     this.player.setWeapon(sim.weapon);
     this.player.update(player, sim.isOver, deltaMs);
@@ -142,13 +171,13 @@ export class GameView {
     this.focus.x += (toX(player.x) - this.focus.x) * follow;
     this.focus.z += (toZ(player.y) - this.focus.z) * follow;
     this.shake = Math.max(0, this.shake - deltaMs / 220);
-    if (inMenu) this.orbitCamera(deltaMs);
+    if (shot === "menu") this.orbitCamera(deltaMs);
+    else if (shot === "character") this.faceCharacter();
     else this.placeCamera();
 
     this.shots.update(sim.bullets, this.camera, deltaMs);
     this.ground.update(deltaMs, this.focus, this.calm.matches);
-    this.sun.position.copy(this.focus).add(SUN_OFFSET);
-    this.sun.target.position.copy(this.focus);
+    this.placeSun();
     this.renderer.render(this.scene, this.camera);
     this.numbers.update(deltaMs, this.toScreen, this.calm.matches);
   }
@@ -186,6 +215,16 @@ export class GameView {
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.5;
     }
     this.camera.updateMatrixWorld();
+  }
+
+  private placeSun(): void {
+    this.sun.position.copy(this.focus).add(SUN_OFFSET);
+    this.sun.target.position.copy(this.focus);
+  }
+
+  private faceCharacter(): void {
+    this.camera.position.set(3.6, 1.7, 2.6).multiplyScalar(this.cameraDistance).add(this.focus);
+    this.camera.lookAt(this.focus.x, -0.1, this.focus.z);
   }
 
   private orbitCamera(deltaMs: number): void {

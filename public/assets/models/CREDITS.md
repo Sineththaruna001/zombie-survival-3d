@@ -1,6 +1,6 @@
 # Model credits
 
-The zombies, the survivor and the street props come from the **Zombie Apocalypse Kit** by Quaternius, released under
+The zombies, the player's characters (Matt, Lis and Sam) and the street props come from the **Zombie Apocalypse Kit** by Quaternius, released under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain):
 https://quaternius.com/packs/zombieapocalypsekit.html
 
