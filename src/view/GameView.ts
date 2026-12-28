@@ -4,6 +4,7 @@ import type { GameEvent, Simulation } from "../sim/Simulation";
 import type { Point } from "../sim/geometry";
 import { createCity, createObstacles, LAMP_BULBS } from "./city";
 import { addReflections } from "./cars";
+import { CHARACTER_HEIGHT } from "./CharacterModel";
 import { DamageNumbers } from "./DamageNumbers";
 import { EffectsView } from "./EffectsView";
 import { GroundView } from "./GroundView";
@@ -101,8 +102,8 @@ export class GameView {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height, false);
     const camera = new THREE.PerspectiveCamera(18, width / height, 0.1, 60);
-    camera.position.set(3.1, 1.65, 1.3).add(this.focus);
-    camera.lookAt(this.focus.x, 1.42, this.focus.z);
+    camera.position.set(1.68, 0.89, 0.7).multiplyScalar(CHARACTER_HEIGHT).add(this.focus);
+    camera.lookAt(this.focus.x, CHARACTER_HEIGHT * 0.77, this.focus.z);
     this.placeSun();
     const pictures = CHARACTER_ORDER.map((id) => {
       this.player.setCharacter(id);
@@ -223,8 +224,8 @@ export class GameView {
   }
 
   private faceCharacter(): void {
-    this.camera.position.set(3.9, 1.7, 2.8).multiplyScalar(this.cameraDistance).add(this.focus);
-    this.camera.lookAt(this.focus.x, 0.35, this.focus.z);
+    this.camera.position.set(2.1, 0.92, 1.5).multiplyScalar(CHARACTER_HEIGHT * this.cameraDistance).add(this.focus);
+    this.camera.lookAt(this.focus.x, CHARACTER_HEIGHT * 0.19, this.focus.z);
   }
 
   private orbitCamera(deltaMs: number): void {

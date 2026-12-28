@@ -2,9 +2,14 @@ import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { toLambert } from "./models";
 
-const HEIGHT = 1.85;
+/**
+ * In metres. Taller and broader than a real person, because the zombies have big cartoon heads and bodies and
+ * would make a lifelike player look tiny from above.
+ */
+export const CHARACTER_HEIGHT = 2.25;
+const CHARACTER_WIDTH = 1.12;
 /** Smaller than the models, so big guns do not hide the face. */
-const GUN_SCALE = 0.8;
+const GUN_SCALE = 0.95;
 /** Keeps dark clothes visible on the dark street. */
 const BRIGHTNESS = 1.7;
 const HURT_RED = new THREE.Color(0xd01408);
@@ -22,7 +27,8 @@ export class CharacterModel {
   constructor({ scene, animations }: GLTF) {
     this.model = scene;
     const bounds = new THREE.Box3().setFromObject(scene);
-    scene.scale.setScalar(HEIGHT / bounds.max.y);
+    const size = CHARACTER_HEIGHT / bounds.max.y;
+    scene.scale.set(size * CHARACTER_WIDTH, size, size * CHARACTER_WIDTH);
     // The model faces +Z, and angle 0 in the simulation is +X.
     scene.rotation.y = Math.PI / 2;
     scene.traverse((child) => {
@@ -39,7 +45,7 @@ export class CharacterModel {
     const grip = scene.getObjectByName("Grip");
     if (!grip) throw new Error("The character has no grip for the guns");
     // The guns are in metres, but the hand is scaled with the character.
-    grip.scale.setScalar(GUN_SCALE / scene.scale.x);
+    grip.scale.setScalar(GUN_SCALE / size);
     this.grip = grip;
 
     this.mixer = new THREE.AnimationMixer(scene);

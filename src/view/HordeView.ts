@@ -26,16 +26,16 @@ const BIG_PUNCH = { clip: "Punch", hitAt: 0.36 };
 
 /** The runner has no arms, so it leaps at the player instead of punching. */
 const LOOKS: Record<ZombieKind, Look> = {
-  walker: { model: "zombie-basic", height: 1.8, move: "Walk", stride: 2, attack: "Punch", swing: PUNCH },
-  runner: { model: "zombie-ribcage", height: 1.5, move: "Run", stride: 2.6, attack: "Run" },
-  spitter: { model: "zombie-chubby", height: 1.9, move: "Walk", stride: 2, attack: "Idle_Attack", swing: PUNCH },
-  brute: { model: "zombie-arm", height: 2.6, move: "Walk", stride: 2.8, attack: "Punch", swing: BIG_PUNCH },
+  walker: { model: "zombie-basic", height: 1.65, move: "Walk", stride: 1.85, attack: "Punch", swing: PUNCH },
+  runner: { model: "zombie-ribcage", height: 1.4, move: "Run", stride: 2.4, attack: "Run" },
+  spitter: { model: "zombie-chubby", height: 1.7, move: "Walk", stride: 1.8, attack: "Idle_Attack", swing: PUNCH },
+  brute: { model: "zombie-arm", height: 2.25, move: "Walk", stride: 2.4, attack: "Punch", swing: BIG_PUNCH },
   exploder: {
-    model: "zombie-basic", height: 1.65, width: 1.45, move: "Run_Arms", stride: 2.8, attack: "Idle_Attack",
+    model: "zombie-basic", height: 1.5, width: 1.45, move: "Run_Arms", stride: 2.55, attack: "Idle_Attack",
     tint: 0xff6a1a, tintAmount: 0.65
   },
   boss: {
-    model: "zombie-arm", height: 4.3, move: "Walk", stride: 4.2, attack: "Punch", swing: BIG_PUNCH,
+    model: "zombie-arm", height: 4, move: "Walk", stride: 3.9, attack: "Punch", swing: BIG_PUNCH,
     tint: 0x9a0c18, tintAmount: 0.82
   }
 };
