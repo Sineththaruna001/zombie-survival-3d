@@ -1,14 +1,9 @@
 import * as THREE from "three";
-import { JUMP } from "../config/gameConfig";
-import type { Bullet } from "../sim/Simulation";
 import { GUN_HEIGHT, toX, toZ } from "./space";
 
-const MAX_BULLETS = 100;
 const MAX_DROPS = 220;
 const MAX_STAINS = 70;
 const MAX_SCORCHES = 30;
-/** Bullets start inside the player, so they stay hidden until they pass the muzzle. */
-const HIDDEN_DISTANCE = 34;
 
 interface Drop {
   position: THREE.Vector3;
@@ -64,10 +59,9 @@ function drawBurn(context: CanvasRenderingContext2D): void {
   context.globalAlpha = 1;
 }
 
-/** Tracers, blood, dust and ground stains. All instanced, with fixed limits. */
+/** Blood, dust and ground stains. All instanced, with fixed limits. */
 export class EffectsView {
   readonly group = new THREE.Group();
-  private readonly tracers: THREE.InstancedMesh;
   private readonly particles: THREE.InstancedMesh;
   private readonly stains: Marks;
   private readonly scorches: Marks;
@@ -75,11 +69,6 @@ export class EffectsView {
   private readonly dummy = new THREE.Object3D();
 
   constructor() {
-    this.tracers = this.instanced(
-      new THREE.BoxGeometry(0.75, 0.07, 0.07),
-      new THREE.MeshBasicMaterial({ color: 0xffe08a }),
-      MAX_BULLETS
-    );
     this.particles = this.instanced(
       new THREE.BoxGeometry(0.11, 0.11, 0.11),
       new THREE.MeshLambertMaterial(),
@@ -143,23 +132,8 @@ export class EffectsView {
     marks.next = (next + 1) % max;
   }
 
-  update(bullets: readonly Bullet[], deltaMs: number): void {
+  update(deltaMs: number): void {
     const { dummy } = this;
-    dummy.scale.setScalar(1);
-
-    let count = 0;
-    for (const bullet of bullets) {
-      if (count >= MAX_BULLETS || bullet.travelled < HIDDEN_DISTANCE) continue;
-      // Shots from the air come down to the height of the zombies.
-      const drop = bullet.height * JUMP.heightMetres * Math.max(0, 1 - bullet.travelled / 260);
-      dummy.position.set(toX(bullet.x), GUN_HEIGHT + 0.06 + drop, toZ(bullet.y));
-      dummy.rotation.set(0, -bullet.angle, 0);
-      dummy.updateMatrix();
-      this.tracers.setMatrixAt(count++, dummy.matrix);
-    }
-    this.tracers.count = count;
-    this.tracers.instanceMatrix.needsUpdate = true;
-
     const seconds = deltaMs / 1000;
     this.drops = this.drops.filter((drop) => (drop.life -= seconds) > 0);
     this.drops.forEach((drop, i) => {

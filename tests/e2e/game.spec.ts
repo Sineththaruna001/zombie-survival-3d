@@ -176,15 +176,15 @@ test("resizing keeps the canvas full-size and the player centered", async ({ pag
 test("number keys and the mouse wheel switch weapons", async ({ page }) => {
   await startGame(page);
   const active = page.locator("#weapons .active");
-  await expect(active).toContainText("Pistol");
+  await expect(active).toContainText("Space Gun");
   await page.keyboard.press("2");
-  await expect(active).toContainText("Shotgun");
+  await expect(active).toContainText("Ice Gun");
   await page.mouse.move(640, 300);
   await page.mouse.wheel(0, 100);
-  await expect(active).toContainText("SMG");
+  await expect(active).toContainText("Stylized Gun");
   await page.waitForTimeout(200);
   await page.mouse.wheel(0, -100);
-  await expect(active).toContainText("Shotgun");
+  await expect(active).toContainText("Ice Gun");
 });
 
 test("shift dashes in the movement direction", async ({ page }) => {
@@ -234,7 +234,7 @@ test("a cleared wave offers upgrades, by key or by click, and freezes the run", 
   await page.keyboard.press("2");
   await expect(page.locator("#perks")).toBeHidden();
   expect(await ranks()).toBe(1);
-  await expect(page.locator("#weapons .active")).toContainText("Pistol");
+  await expect(page.locator("#weapons .active")).toContainText("Space Gun");
 
   await expect(page.locator("#wave")).toContainText("Wave 2 in");
   await clearWave();

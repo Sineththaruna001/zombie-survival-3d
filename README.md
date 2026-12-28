@@ -29,8 +29,8 @@ To play from other devices on the same trusted network, run `npm run dev:network
 
 ## Weapons, pickups and upgrades
 
-- **Weapons:** pistol, shotgun, SMG, and a rifle that shoots through up to 4 zombies. Ammo is
-  unlimited, but each weapon has its own magazine. Switching cancels a reload.
+- **Weapons:** Space Gun (energy rings), Ice Gun (a spread of ice), Stylized Gun (fast laser bolts)
+  and Ray Gun (lightning that goes through up to 4 zombies). Ammo is unlimited, but each weapon has its own magazine. Switching cancels a reload.
 - **Pickups:** shot zombies sometimes drop a health pack, rapid fire, double damage or a nuke.
   They disappear after 12 seconds.
 - **Upgrades:** every cleared wave offers a choice of 3 perks. Press 1-3 or click.

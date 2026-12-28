@@ -62,6 +62,7 @@ export interface Spit extends Point {
 }
 
 export interface Bullet extends Point {
+  readonly weapon: WeaponId;
   readonly angle: number;
   readonly speed: number;
   readonly damage: number;
@@ -113,13 +114,13 @@ export type GameEvent =
   | { type: "pickup"; kind: PickupKind }
   | { type: "waveStart"; wave: number; isBoss: boolean }
   | { type: "waveCleared"; wave: number; choices: PerkId[] }
-  | { type: "impact"; x: number; y: number }
+  | { type: "impact"; x: number; y: number; weapon?: WeaponId }
   | { type: "spit" }
   | { type: "charge" }
   | { type: "explosion"; x: number; y: number }
-  | { type: "hit"; x: number; y: number; zombie: Zombie; damage: number }
+  | { type: "hit"; x: number; y: number; zombie: Zombie; damage: number; weapon?: WeaponId }
   /** `damage` is 0 when a nuke did it. */
-  | { type: "kill"; zombie: Zombie; damage: number }
+  | { type: "kill"; zombie: Zombie; damage: number; weapon?: WeaponId }
   | { type: "combo"; count: number }
   | { type: "swing" }
   /** `angle` is the direction the hit came in. */
@@ -441,6 +442,7 @@ export class Simulation {
       for (let i = 0; i < weapon.pellets; i++) {
         // Bullets start at the player's center so zombies pressed against them can be hit.
         this.bullets.push({
+          weapon: this.weapon,
           x: player.x,
           y: player.y,
           angle: player.angle + (this.random() * 2 - 1) * weapon.spreadRadians,
@@ -478,14 +480,15 @@ export class Simulation {
         this.damageZombie(zombie, bullet.damage, {
           x: bullet.x + (end.x - bullet.x) * t,
           y: bullet.y + (end.y - bullet.y) * t
-        });
+        }, bullet.weapon);
         if (--bullet.targetsLeft === 0) return false;
       }
       if (wall !== null) {
         this.events.push({
           type: "impact",
           x: bullet.x + (end.x - bullet.x) * wall,
-          y: bullet.y + (end.y - bullet.y) * wall
+          y: bullet.y + (end.y - bullet.y) * wall,
+          weapon: bullet.weapon
         });
         return false;
       }
@@ -497,16 +500,16 @@ export class Simulation {
     });
   }
 
-  private damageZombie(zombie: Zombie, damage: number, at: Point): void {
+  private damageZombie(zombie: Zombie, damage: number, at: Point, weapon?: WeaponId): void {
     // An explosion may have killed it earlier in the same frame.
     if (zombie.health <= 0) return;
     zombie.health -= damage;
     if (zombie.health > 0) {
       zombie.flashMs = 70;
-      this.events.push({ type: "hit", x: at.x, y: at.y, zombie, damage });
+      this.events.push({ type: "hit", x: at.x, y: at.y, zombie, damage, weapon });
       return;
     }
-    this.killZombie(zombie, damage);
+    this.killZombie(zombie, damage, weapon);
     if (zombie.kind === "exploder") this.explode(zombie);
     if (zombie.kind === "boss") {
       this.addPickup("health", zombie.x - 30, zombie.y);
@@ -536,10 +539,10 @@ export class Simulation {
     this.zombies = this.zombies.filter((other) => other !== zombie);
   }
 
-  private killZombie(zombie: Zombie, damage = 0): void {
+  private killZombie(zombie: Zombie, damage = 0, weapon?: WeaponId): void {
     this.removeZombie(zombie);
     this.score.addKill(zombie.stats.points);
-    this.events.push({ type: "kill", zombie, damage });
+    this.events.push({ type: "kill", zombie, damage, weapon });
     if (this.score.combo % COMBO.step === 0) this.events.push({ type: "combo", count: this.score.combo });
   }
 

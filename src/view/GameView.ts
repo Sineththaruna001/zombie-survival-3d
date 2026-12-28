@@ -11,6 +11,7 @@ import { HordeView } from "./HordeView";
 import type { Models } from "./models";
 import { PickupsView } from "./PickupsView";
 import { PlayerView } from "./PlayerView";
+import { ShotsView } from "./ShotsView";
 import { ThreatsView } from "./ThreatsView";
 import { fromX, fromZ, GUN_HEIGHT, toX, toZ } from "./space";
 
@@ -29,6 +30,7 @@ export class GameView {
   private readonly horde: HordeView;
   private readonly numbers: DamageNumbers;
   private readonly effects = new EffectsView();
+  private readonly shots = new ShotsView();
   private readonly pickups = new PickupsView();
   private readonly threats = new ThreatsView();
 
@@ -62,6 +64,7 @@ export class GameView {
     this.ground = new GroundView(this.renderer, OBSTACLES, LAMP_BULBS);
     this.scene.add(this.ground.group);
     this.scene.add(createCity(models), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
+    this.scene.add(this.shots.group);
     this.scene.add(this.threats.group, createObstacles(OBSTACLES, models));
     this.resize();
     this.player.showAllGuns();
@@ -74,6 +77,7 @@ export class GameView {
     this.horde.clear();
     this.player.reset();
     this.effects.clear();
+    this.shots.clear();
     this.numbers.clear();
     this.pickups.clear();
     this.threats.clear();
@@ -85,10 +89,12 @@ export class GameView {
   handle(event: GameEvent): void {
     switch (event.type) {
       case "shoot":
-        this.player.shoot();
+        this.player.setWeapon(event.weapon);
+        this.shots.fire(event.weapon, this.player.shoot(), this.player.angle);
         break;
       case "hit":
         this.effects.bleed(event.x, event.y, 4);
+        if (event.weapon) this.shots.impact(event.weapon, event.x, event.y);
         this.numbers.add(event.zombie.id, event.zombie, event.damage, false);
         break;
       case "kill":
@@ -96,6 +102,7 @@ export class GameView {
         if (event.damage > 0) this.numbers.add(event.zombie.id, event.zombie, event.damage, true);
         this.effects.bleed(event.zombie.x, event.zombie.y, 16);
         this.effects.stain(event.zombie.x, event.zombie.y);
+        if (event.weapon) this.shots.impact(event.weapon, event.zombie.x, event.zombie.y);
         break;
       case "hurt":
         this.player.hurt(event.angle);
@@ -106,7 +113,8 @@ export class GameView {
         this.effects.kickUpDust(event.x, event.y, 9);
         break;
       case "impact":
-        this.effects.spark(event.x, event.y);
+        if (event.weapon) this.shots.impact(event.weapon, event.x, event.y);
+        else this.effects.spark(event.x, event.y);
         break;
       case "explosion":
         this.threats.explode(event.x, event.y);
@@ -127,7 +135,7 @@ export class GameView {
     this.pickups.update(sim.pickups, deltaMs);
     this.threats.update(sim.spits, sim.zombies, deltaMs);
     this.horde.update(sim.zombies, deltaMs);
-    this.effects.update(sim.bullets, deltaMs);
+    this.effects.update(deltaMs);
 
     // Smoothing based on elapsed time feels the same at any frame rate.
     const follow = 1 - Math.exp(-deltaMs / 130);
@@ -137,6 +145,7 @@ export class GameView {
     if (inMenu) this.orbitCamera(deltaMs);
     else this.placeCamera();
 
+    this.shots.update(sim.bullets, this.camera, deltaMs);
     this.ground.update(deltaMs, this.focus, this.calm.matches);
     this.sun.position.copy(this.focus).add(SUN_OFFSET);
     this.sun.target.position.copy(this.focus);

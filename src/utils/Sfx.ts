@@ -1,4 +1,5 @@
 import { STORAGE_KEYS } from "../config/gameConfig";
+import { playGun } from "./gunSounds";
 import { Music } from "./Music";
 import { readStorage, writeStorage } from "./storage";
 
@@ -62,20 +63,10 @@ export class Sfx {
     if (this.muted || !context) return;
     switch (name) {
       case "pistol":
-        this.burst(context, 0.09, 0.16, 2400);
-        this.tone(context, "square", 210, 60, 0.08, 0.06);
-        break;
       case "shotgun":
-        this.burst(context, 0.24, 0.26, 1500);
-        this.tone(context, "square", 140, 40, 0.16, 0.09);
-        break;
       case "smg":
-        this.burst(context, 0.06, 0.12, 3200);
-        this.tone(context, "square", 260, 90, 0.05, 0.04);
-        break;
       case "rifle":
-        this.burst(context, 0.2, 0.22, 3800);
-        this.tone(context, "sawtooth", 420, 50, 0.18, 0.09);
+        playGun(context, this.output ?? context.destination, this.whiteNoise(context), name);
         break;
       case "hit":
         this.tone(context, "triangle", 170, 80, 0.06, 0.12);
@@ -175,14 +166,18 @@ export class Sfx {
     oscillator.stop(now + seconds);
   }
 
-  private burst(context: AudioContext, seconds: number, volume: number, cutoff: number): void {
+  private whiteNoise(context: AudioContext): AudioBuffer {
     if (!this.noise) {
       this.noise = context.createBuffer(1, Math.floor(context.sampleRate * 0.3), context.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
+    return this.noise;
+  }
+
+  private burst(context: AudioContext, seconds: number, volume: number, cutoff: number): void {
     const source = context.createBufferSource();
-    source.buffer = this.noise;
+    source.buffer = this.whiteNoise(context);
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = cutoff;

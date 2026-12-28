@@ -2,21 +2,22 @@ import * as THREE from "three";
 import { JUMP, type WeaponId } from "../config/gameConfig";
 import { jumpHeight, type PlayerState } from "../sim/Simulation";
 import { toLambert, type Models } from "./models";
+import { SHOT_COLORS } from "./ShotsView";
 import { GUN_HEIGHT, toX, toZ } from "./space";
 
-const FLASH_MS = 45;
+const FLASH_MS = 70;
 const HEIGHT = 1.85;
 const HURT_MS = 320;
 const HURT_RED = new THREE.Color(0xd01408);
-/** The middle of each muzzle, in metres from the grip (up, forward), and the size of its flash. */
-const GUNS: Record<WeaponId, { muzzle: [number, number]; flash: number }> = {
-  pistol: { muzzle: [0.21, 0.48], flash: 0.9 },
-  shotgun: { muzzle: [0.34, 0.56], flash: 1.7 },
-  smg: { muzzle: [0.18, 0.79], flash: 0.8 },
-  rifle: { muzzle: [-0.02, 1.03], flash: 1.3 }
+/** The middle of each muzzle, in metres from the grip (up, forward). */
+const MUZZLES: Record<WeaponId, [number, number]> = {
+  pistol: [0.21, 0.48],
+  shotgun: [0.34, 0.56],
+  smg: [0.18, 0.79],
+  rifle: [-0.02, 1.03]
 };
 
-/** The survivor, their gun, flashlight and muzzle flash. */
+/** The survivor, their gun and flashlight. */
 export class PlayerView {
   readonly group = new THREE.Group();
   private readonly body = new THREE.Group();
@@ -24,9 +25,9 @@ export class PlayerView {
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private current = "";
-  private readonly muzzleLight = new THREE.PointLight(0xffb347, 0, 9);
+  private readonly muzzleLight = new THREE.PointLight(0xffffff, 0, 9);
   private readonly model: THREE.Object3D;
-  private readonly muzzleFlash: THREE.Mesh;
+  private readonly muzzle = new THREE.Object3D();
   private flashMs = 0;
   private hurtMs = 0;
   private readonly hurtAxis = new THREE.Vector3();
@@ -56,7 +57,7 @@ export class PlayerView {
     if (!grip) throw new Error("The survivor has no grip for the guns");
     // The guns are in metres, but the hand is scaled with the survivor.
     grip.scale.setScalar(1 / model.scale.x);
-    for (const id of Object.keys(GUNS) as WeaponId[]) {
+    for (const id of Object.keys(MUZZLES) as WeaponId[]) {
       const gun = guns.getObjectByName(id);
       if (!gun) throw new Error(`Missing gun ${id}`);
       gun.traverse((child) => {
@@ -78,11 +79,6 @@ export class PlayerView {
     death.clampWhenFinished = true;
     this.actions.get("HitReact")!.setLoop(THREE.LoopOnce, 1);
 
-    this.muzzleFlash = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.17),
-      new THREE.MeshBasicMaterial({ color: 0xffdc80 })
-    );
-    this.muzzleFlash.visible = false;
     this.muzzleLight.position.set(1.4, GUN_HEIGHT + 0.4, 0);
 
     const flashlight = new THREE.SpotLight(0xfff1cf, 140, 22, 0.42, 0.6, 1.6);
@@ -97,24 +93,28 @@ export class PlayerView {
 
   setWeapon(id: WeaponId): void {
     const gun = this.guns.get(id)!;
-    if (this.muzzleFlash.parent === gun) return;
+    if (this.muzzle.parent === gun) return;
     for (const each of this.guns.values()) each.visible = each === gun;
-    // The flash is attached to the gun, so it stays at the muzzle while the arms move.
-    const { muzzle: [up, forward], flash } = GUNS[id];
-    gun.add(this.muzzleFlash);
-    this.muzzleFlash.position.set(0, up, forward + 0.1 * flash);
-    this.muzzleFlash.scale.set(flash, flash, flash * 1.8);
+    // Attached to the gun, so it moves with the arms.
+    gun.add(this.muzzle);
+    this.muzzle.position.set(0, ...MUZZLES[id]);
+    this.muzzleLight.color.copy(SHOT_COLORS[id]);
   }
 
   /** Lasts until the next setWeapon. Drawing every gun once while loading avoids a stutter when first switching. */
   showAllGuns(): void {
     for (const gun of this.guns.values()) gun.visible = true;
-    this.muzzleFlash.removeFromParent();
+    this.muzzle.removeFromParent();
   }
 
-  shoot(): void {
+  get angle(): number {
+    return -this.body.rotation.y;
+  }
+
+  /** Lights up the surroundings and returns where the muzzle is. */
+  shoot(): THREE.Vector3 {
     this.flashMs = FLASH_MS;
-    this.muzzleFlash.rotation.z = Math.random() * Math.PI;
+    return this.muzzle.getWorldPosition(new THREE.Vector3());
   }
 
   /** Flinches and is knocked back. `angle` is the direction of the blow in the simulation. */
@@ -159,8 +159,7 @@ export class PlayerView {
     for (const material of this.materials) material.emissive.copy(HURT_RED).multiplyScalar(pain * 0.75);
 
     this.flashMs = Math.max(0, this.flashMs - deltaMs);
-    this.muzzleFlash.visible = this.flashMs > 0;
-    this.muzzleLight.intensity = this.flashMs > 0 ? 40 : 0;
+    this.muzzleLight.intensity = 40 * (this.flashMs / FLASH_MS);
 
     // Blink while briefly immune, after the flinch has been seen. The lights must stay on: when their number
     // changes, every material is rebuilt and the game stutters.

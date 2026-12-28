@@ -42,19 +42,19 @@ export type WeaponId = "pistol" | "shotgun" | "smg" | "rifle";
 /** In slot order: the first weapon is key 1. */
 export const WEAPONS: Record<WeaponId, WeaponType> = {
   pistol: {
-    name: "Pistol", fireIntervalMs: 160, bulletSpeed: 760, bulletDamage: 25, bulletLifetimeMs: 900,
+    name: "Space Gun", fireIntervalMs: 160, bulletSpeed: 760, bulletDamage: 25, bulletLifetimeMs: 900,
     spreadRadians: 0.04, pellets: 1, maxTargets: 1, magazineSize: 24, reloadMs: 1200
   },
   shotgun: {
-    name: "Shotgun", fireIntervalMs: 750, bulletSpeed: 760, bulletDamage: 16, bulletLifetimeMs: 420,
+    name: "Ice Gun", fireIntervalMs: 750, bulletSpeed: 760, bulletDamage: 16, bulletLifetimeMs: 420,
     spreadRadians: 0.22, pellets: 7, maxTargets: 1, magazineSize: 6, reloadMs: 1700
   },
   smg: {
-    name: "SMG", fireIntervalMs: 75, bulletSpeed: 760, bulletDamage: 14, bulletLifetimeMs: 650,
+    name: "Stylized Gun", fireIntervalMs: 75, bulletSpeed: 760, bulletDamage: 14, bulletLifetimeMs: 650,
     spreadRadians: 0.11, pellets: 1, maxTargets: 1, magazineSize: 40, reloadMs: 1500
   },
   rifle: {
-    name: "Rifle", fireIntervalMs: 650, bulletSpeed: 1250, bulletDamage: 80, bulletLifetimeMs: 900,
+    name: "Ray Gun", fireIntervalMs: 650, bulletSpeed: 1250, bulletDamage: 80, bulletLifetimeMs: 900,
     spreadRadians: 0.01, pellets: 1, maxTargets: 4, magazineSize: 8, reloadMs: 1800
   }
 };
