@@ -42,14 +42,14 @@ export class GameView {
   private menuTime = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, numbersCanvas: HTMLCanvasElement, models: Models) {
-    this.player = new PlayerView(models);
     this.horde = new HordeView(models);
     this.numbers = new DamageNumbers(numbersCanvas);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.shadowMap.enabled = true;
+    addReflections(this.renderer, [models.cars, models.guns]);
+    this.player = new PlayerView(models);
 
     this.scene.background = new THREE.Color(NIGHT);
-    addReflections(this.renderer, models.cars);
     this.scene.fog = new THREE.Fog(NIGHT, 24, 62);
     this.scene.add(new THREE.HemisphereLight(0xb4c8d4, 0x4a5a42, 2.3));
 
@@ -64,6 +64,8 @@ export class GameView {
     this.scene.add(createCity(models), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
     this.scene.add(this.threats.group, createObstacles(OBSTACLES, models));
     this.resize();
+    this.player.showAllGuns();
+    this.renderer.render(this.scene, this.camera);
     window.addEventListener("resize", () => this.resize());
   }
 

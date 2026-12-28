@@ -77,8 +77,8 @@ function toPaint(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial
   return material;
 }
 
-/** Call before createCars. The cars then reflect a night sky with a bright patch of cloud, and lamps along the street. */
-export function addReflections(renderer: THREE.WebGLRenderer, cars: THREE.Object3D): void {
+/** Call before createCars. The models then reflect a night sky with a bright patch of cloud, and lamps along the street. */
+export function addReflections(renderer: THREE.WebGLRenderer, models: readonly THREE.Object3D[]): void {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x26333f);
   const panel = (hex: number, strength: number, size: [number, number], at: [number, number, number]) => {
@@ -96,7 +96,9 @@ export function addReflections(renderer: THREE.WebGLRenderer, cars: THREE.Object
   const generator = new THREE.PMREMGenerator(renderer);
   const { texture } = generator.fromScene(scene, 0.02);
   generator.dispose();
-  cars.traverse((node) => {
-    if (node instanceof THREE.Mesh) (node.material as THREE.MeshStandardMaterial).envMap = texture;
-  });
+  for (const model of models) {
+    model.traverse((node) => {
+      if (node instanceof THREE.Mesh) (node.material as THREE.MeshStandardMaterial).envMap = texture;
+    });
+  }
 }

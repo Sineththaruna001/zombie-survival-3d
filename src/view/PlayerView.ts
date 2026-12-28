@@ -8,11 +8,12 @@ const FLASH_MS = 45;
 const HEIGHT = 1.85;
 const HURT_MS = 320;
 const HURT_RED = new THREE.Color(0xd01408);
-const GUNS: Record<WeaponId, { node: string; flash: number }> = {
-  pistol: { node: "Pistol", flash: 0.9 },
-  shotgun: { node: "Shotgun", flash: 1.7 },
-  smg: { node: "SMG", flash: 0.8 },
-  rifle: { node: "Rifle", flash: 1.3 }
+/** The middle of each muzzle, in metres from the grip (up, forward), and the size of its flash. */
+const GUNS: Record<WeaponId, { muzzle: [number, number]; flash: number }> = {
+  pistol: { muzzle: [0.21, 0.48], flash: 0.9 },
+  shotgun: { muzzle: [0.34, 0.56], flash: 1.7 },
+  smg: { muzzle: [0.18, 0.79], flash: 0.8 },
+  rifle: { muzzle: [-0.02, 1.03], flash: 1.3 }
 };
 
 /** The survivor, their gun, flashlight and muzzle flash. */
@@ -33,7 +34,7 @@ export class PlayerView {
   private lastX = 0;
   private lastY = 0;
 
-  constructor({ survivor }: Models) {
+  constructor({ survivor, guns }: Models) {
     const model = survivor.scene;
     const bounds = new THREE.Box3().setFromObject(model);
     model.scale.setScalar(HEIGHT / bounds.max.y);
@@ -51,9 +52,20 @@ export class PlayerView {
     this.body.add(model);
     this.model = model;
 
-    for (const [id, { node }] of Object.entries(GUNS) as [WeaponId, { node: string }][]) {
-      const gun = model.getObjectByName(node);
-      if (!gun) throw new Error(`Missing gun ${node}`);
+    const grip = model.getObjectByName("Grip");
+    if (!grip) throw new Error("The survivor has no grip for the guns");
+    // The guns are in metres, but the hand is scaled with the survivor.
+    grip.scale.setScalar(1 / model.scale.x);
+    for (const id of Object.keys(GUNS) as WeaponId[]) {
+      const gun = guns.getObjectByName(id);
+      if (!gun) throw new Error(`Missing gun ${id}`);
+      gun.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        child.castShadow = !(child.material as THREE.Material).transparent;
+        child.receiveShadow = true;
+        child.frustumCulled = false;
+      });
+      grip.add(gun);
       this.guns.set(id, gun);
     }
     this.mixer = new THREE.AnimationMixer(model);
@@ -88,14 +100,16 @@ export class PlayerView {
     if (this.muzzleFlash.parent === gun) return;
     for (const each of this.guns.values()) each.visible = each === gun;
     // The flash is attached to the gun, so it stays at the muzzle while the arms move.
-    const bounds = new THREE.Box3();
-    gun.traverse((child) => {
-      if (child instanceof THREE.Mesh) bounds.union(child.geometry.boundingBox ?? child.geometry.computeBoundingBox() ?? child.geometry.boundingBox);
-    });
-    const { flash } = GUNS[id];
+    const { muzzle: [up, forward], flash } = GUNS[id];
     gun.add(this.muzzleFlash);
-    this.muzzleFlash.position.set(0, bounds.max.y * 0.6, bounds.max.z + 0.1 * flash);
+    this.muzzleFlash.position.set(0, up, forward + 0.1 * flash);
     this.muzzleFlash.scale.set(flash, flash, flash * 1.8);
+  }
+
+  /** Lasts until the next setWeapon. Drawing every gun once while loading avoids a stutter when first switching. */
+  showAllGuns(): void {
+    for (const gun of this.guns.values()) gun.visible = true;
+    this.muzzleFlash.removeFromParent();
   }
 
   shoot(): void {
