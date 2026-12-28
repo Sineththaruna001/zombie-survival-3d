@@ -101,8 +101,8 @@ export class GameView {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height, false);
     const camera = new THREE.PerspectiveCamera(24, width / height, 0.1, 60);
-    camera.position.set(3.1, 1.75, 1.5).add(this.focus);
-    camera.lookAt(this.focus.x + 0.25, 0.85, this.focus.z);
+    camera.position.set(2.3, 1.75, -2.6).add(this.focus);
+    camera.lookAt(this.focus.x + 0.25, 1.38, this.focus.z);
     this.placeSun();
     const pictures = CHARACTER_ORDER.map((id) => {
       this.player.setCharacter(id);
@@ -223,8 +223,8 @@ export class GameView {
   }
 
   private faceCharacter(): void {
-    this.camera.position.set(3.6, 1.7, 2.6).multiplyScalar(this.cameraDistance).add(this.focus);
-    this.camera.lookAt(this.focus.x, -0.1, this.focus.z);
+    this.camera.position.set(3.9, 1.7, 2.8).multiplyScalar(this.cameraDistance).add(this.focus);
+    this.camera.lookAt(this.focus.x, 0.35, this.focus.z);
   }
 
   private orbitCamera(deltaMs: number): void {

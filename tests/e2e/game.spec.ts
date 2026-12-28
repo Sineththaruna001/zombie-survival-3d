@@ -72,19 +72,19 @@ test("the chosen character plays the run and is remembered", async ({ page }) =>
         .map(([id, { grip }]: any) => [id, grip.children.filter((gun: any) => gun.visible).map((gun: any) => gun.name)]);
     });
   await page.getByRole("button", { name: "Start game" }).click();
-  await expect(chosen).toContainText("Matt");
-  await page.getByRole("button", { name: "Sam" }).click();
-  await expect(chosen).toContainText("Sam");
+  await expect(chosen).toContainText("Alan");
+  await page.getByRole("button", { name: "Hazmat" }).click();
+  await expect(chosen).toContainText("Hazmat");
   await page.keyboard.press("ArrowLeft");
-  await expect(chosen).toContainText("Lis");
+  await expect(chosen).toContainText("Nora");
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.locator("#hud")).toBeVisible();
   await page.keyboard.press("2");
-  await expect.poll(visible).toEqual([["lis", ["shotgun"]]]);
+  await expect.poll(visible).toEqual([["nora", ["shotgun"]]]);
 
   await page.reload();
   await page.getByRole("button", { name: "Start game" }).click();
-  await expect(chosen).toContainText("Lis");
+  await expect(chosen).toContainText("Nora");
   await page.keyboard.press("Escape");
   await expect(page.locator("#menu")).toBeVisible();
 });

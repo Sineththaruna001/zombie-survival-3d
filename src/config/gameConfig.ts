@@ -261,13 +261,14 @@ export const DIFFICULTY = {
   healthPerWave: 0.08
 } as const;
 
-export type CharacterId = "matt" | "lis" | "sam";
+export type CharacterId = "alan" | "nora" | "hazmat" | "striker";
 
 /** Who the player can be. They only look different. */
 export const CHARACTERS: Record<CharacterId, { name: string }> = {
-  matt: { name: "Matt" },
-  lis: { name: "Lis" },
-  sam: { name: "Sam" }
+  alan: { name: "Alan" },
+  nora: { name: "Nora" },
+  hazmat: { name: "Hazmat" },
+  striker: { name: "Striker" }
 };
 
 export const CHARACTER_ORDER = Object.keys(CHARACTERS) as CharacterId[];

@@ -3,6 +3,10 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { toLambert } from "./models";
 
 const HEIGHT = 1.85;
+/** Smaller than the models, so big guns do not hide the face. */
+const GUN_SCALE = 0.8;
+/** Keeps dark clothes visible on the dark street. */
+const BRIGHTNESS = 1.7;
 const HURT_RED = new THREE.Color(0xd01408);
 
 /** One person the player can be, with their animations. */
@@ -24,6 +28,7 @@ export class CharacterModel {
     scene.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       const material = toLambert(child.material);
+      material.color.multiplyScalar(BRIGHTNESS);
       child.material = material;
       this.materials.push(material);
       child.castShadow = child.receiveShadow = true;
@@ -34,7 +39,7 @@ export class CharacterModel {
     const grip = scene.getObjectByName("Grip");
     if (!grip) throw new Error("The character has no grip for the guns");
     // The guns are in metres, but the hand is scaled with the character.
-    grip.scale.setScalar(1 / scene.scale.x);
+    grip.scale.setScalar(GUN_SCALE / scene.scale.x);
     this.grip = grip;
 
     this.mixer = new THREE.AnimationMixer(scene);

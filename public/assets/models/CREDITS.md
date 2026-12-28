@@ -1,6 +1,6 @@
 # Model credits
 
-The zombies, the player's characters (Matt, Lis and Sam) and the street props come from the **Zombie Apocalypse Kit** by Quaternius, released under
+The zombies and the street props come from the **Zombie Apocalypse Kit** by Quaternius, released under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain):
 https://quaternius.com/packs/zombieapocalypsekit.html
 
@@ -19,3 +19,16 @@ The cars (`cars.glb`) are not from this kit. They are original models made by `s
 | Ray Gun | [RAY GUN](https://sketchfab.com/3d-models/ray-gun-fc0703bc4ddc47d8b7098ff3ce5e4bbb) | catisactivated, published by XOIAL | [Free Standard](https://sketchfab.com/licenses) |
 
 They were changed for this game: turned, resized, fewer triangles, and smaller textures.
+
+## Characters (`character-*.glb`)
+
+| In the game | Model | Author | License |
+|---|---|---|---|
+| Alan | [Alan Survivor (rigged)](https://sketchfab.com/3d-models/alan-survivorrigged-cca25ef7b9794d49b909022ed8e81f15) | RRBSTUDIOS | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Nora | [Stylized Female Game Character Apocalyptic](https://sketchfab.com/3d-models/stylized-female-game-character-apocalyptic-bf4a852dfe8d4e30b21c10a6942f61f7) | JHauge | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Hazmat | [Backrooms Rigged Hazmat](https://sketchfab.com/3d-models/backrooms-rigged-hazmat-64d0069ed0cc420d8b3158ab8a3e6405) | Loco420 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Striker | [Jumpsuit Low Poly Game Ready (Striker14)](https://sketchfab.com/3d-models/jumpsuit-low-poly-game-ready-striker14-da288adbddf949aa85962968732f0999) | 1799danly | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+They were changed for this game: fewer triangles, one smaller texture each, and new animations. The
+animations come from the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
+by Quaternius, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
