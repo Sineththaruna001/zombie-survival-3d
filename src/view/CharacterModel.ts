@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { toLambert } from "./models";
 
 /**
  * In metres. Taller and broader than a real person, because the zombies have big cartoon heads and bodies and
@@ -12,6 +11,12 @@ const CHARACTER_WIDTH = 1.12;
 const GUN_SCALE = 0.95;
 /** Keeps dark clothes visible on the dark street. */
 const BRIGHTNESS = 1.7;
+/** Enough for leather, glass and metal to shine without making cloth look wet. */
+const REFLECTIONS = 0.7;
+/** Deepens folds, straps and stitches, which are small on screen. */
+const RELIEF = 1.7;
+/** Full metal is almost black under a night sky. */
+const METAL = 0.45;
 const HURT_RED = new THREE.Color(0xd01408);
 
 /** One person the player can be, with their animations. */
@@ -21,7 +26,7 @@ export class CharacterModel {
   readonly grip: THREE.Object3D;
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
-  private readonly materials: THREE.MeshLambertMaterial[] = [];
+  private readonly materials: THREE.MeshStandardMaterial[] = [];
   private current = "";
 
   constructor({ scene, animations }: GLTF) {
@@ -33,9 +38,14 @@ export class CharacterModel {
     scene.rotation.y = Math.PI / 2;
     scene.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
-      const material = toLambert(child.material);
+      // Keeps the full material, unlike the zombies: only one character is drawn at a time.
+      const material = child.material as THREE.MeshStandardMaterial;
       material.color.multiplyScalar(BRIGHTNESS);
-      child.material = material;
+      material.envMapIntensity = REFLECTIONS;
+      material.normalScale.multiplyScalar(RELIEF);
+      material.metalness *= METAL;
+      addEdgeLight(material);
+      for (const map of [material.map, material.normalMap, material.roughnessMap]) if (map) map.anisotropy = 8;
       this.materials.push(material);
       child.castShadow = child.receiveShadow = true;
       // The pose moves outside the bounds of the resting model.
@@ -82,4 +92,14 @@ export class CharacterModel {
     this.mixer.update(deltaMs / 1000);
     for (const material of this.materials) material.emissive.copy(HURT_RED).multiplyScalar(pain * 0.75);
   }
+}
+
+/** A soft cool light along the outline, strongest from above, so the shape stands out from the dark street. */
+function addEdgeLight(material: THREE.MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      float edge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
+      float fromAbove = saturate(0.45 + 0.55 * dot(normal, normalize(viewMatrix[1].xyz)));
+      totalEmissiveRadiance += vec3(0.5, 0.68, 0.85) * (edge * fromAbove * 0.5) * (0.25 + diffuseColor.rgb);`);
+  };
 }

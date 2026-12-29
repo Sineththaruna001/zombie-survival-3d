@@ -29,6 +29,7 @@ They were changed for this game: turned, resized, fewer triangles, and smaller t
 | Hazmat | [Backrooms Rigged Hazmat](https://sketchfab.com/3d-models/backrooms-rigged-hazmat-64d0069ed0cc420d8b3158ab8a3e6405) | Loco420 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Striker | [Jumpsuit Low Poly Game Ready (Striker14)](https://sketchfab.com/3d-models/jumpsuit-low-poly-game-ready-striker14-da288adbddf949aa85962968732f0999) | 1799danly | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-They were changed for this game: fewer triangles, one smaller texture each, and new animations. The
+They were changed for this game: textures combined and resized, some triangles removed, surface detail added to
+Hazmat and Striker, and new animations. The
 animations come from the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
 by Quaternius, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

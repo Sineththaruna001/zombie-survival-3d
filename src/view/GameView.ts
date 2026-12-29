@@ -54,7 +54,9 @@ export class GameView {
     this.numbers = new DamageNumbers(numbersCanvas);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.shadowMap.enabled = true;
-    addReflections(this.renderer, [models.cars, models.guns]);
+    addReflections(this.renderer, [
+      models.cars, models.guns, ...Object.values(models.characters).map(({ scene }) => scene)
+    ]);
     this.player = new PlayerView(models);
 
     this.scene.background = new THREE.Color(NIGHT);
@@ -74,6 +76,8 @@ export class GameView {
     this.scene.add(this.threats.group, createObstacles(OBSTACLES, models));
     this.resize();
     this.player.showAll();
+    // Starts preparing all materials at once. Drawing alone would prepare them one after another.
+    this.renderer.compile(this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     window.addEventListener("resize", () => this.resize());
   }
