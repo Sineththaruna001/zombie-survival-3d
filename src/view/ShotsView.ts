@@ -312,7 +312,7 @@ function toMuzzle(flown: number): number {
   return 1 - THREE.MathUtils.smoothstep(flown, 0, JOIN_DISTANCE);
 }
 
-function glowTexture(): THREE.Texture {
+export function glowTexture(): THREE.Texture {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 64;
   const context = canvas.getContext("2d");

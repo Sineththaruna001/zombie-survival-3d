@@ -1,8 +1,10 @@
-import { COMBO, STORAGE_KEYS } from "../config/gameConfig";
+import { COMBO, STORAGE_KEYS, type GameMode } from "../config/gameConfig";
 import { readStorage, writeStorage } from "../utils/storage";
 
-export function loadHighScore(): number {
-  const value = Number(readStorage(STORAGE_KEYS.highScore));
+const keyFor = (mode: GameMode) => (mode === "arena" ? STORAGE_KEYS.arenaHighScore : STORAGE_KEYS.highScore);
+
+export function loadHighScore(mode: GameMode = "endless"): number {
+  const value = Number(readStorage(keyFor(mode)));
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
@@ -10,11 +12,16 @@ export class ScoreSystem {
   score = 0;
   kills = 0;
   elapsedMs = 0;
-  highScore = loadHighScore();
+  highScore: number;
   /** Kills in a row, each soon after the last. */
   combo = 0;
   bestCombo = 0;
   comboLeftMs = 0;
+
+  /** Each mode has its own high score. */
+  constructor(private readonly mode: GameMode = "endless") {
+    this.highScore = loadHighScore(mode);
+  }
 
   get multiplier(): number {
     return Math.min(COMBO.maxMultiplier, 1 + Math.floor(this.combo / COMBO.step) * COMBO.bonusPerStep);
@@ -38,7 +45,7 @@ export class ScoreSystem {
   finish(): boolean {
     if (this.score <= this.highScore) return false;
     this.highScore = this.score;
-    writeStorage(STORAGE_KEYS.highScore, String(this.score));
+    writeStorage(keyFor(this.mode), String(this.score));
     return true;
   }
 }

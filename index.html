@@ -25,6 +25,10 @@
           <div id="dash-bar"></div>
           <span id="dash-text"></span>
         </div>
+        <div id="growth" hidden>
+          <div id="growth-bar"></div>
+          <span id="growth-text"></span>
+        </div>
         <div id="ammo"></div>
         <div id="muted" hidden>Muted (M)</div>
       </div>
@@ -54,7 +58,10 @@
       <h1>Zombie Survival</h1>
       <p class="subtitle">Last Stand</p>
       <p>The city has fallen. Fight off each wave, and use the wrecks for cover.</p>
-      <button data-action="characters">Start game</button>
+      <div id="modes" class="row">
+        <button data-action="mode" data-value="endless"><span>Endless</span><span>Survive wave after wave</span></button>
+        <button data-action="mode" data-value="arena"><span>Arena</span><span>Collect orbs and grow</span></button>
+      </div>
       <p id="menu-best" class="record"></p>
       <dl>
         <dt>WASD / arrows</dt><dd>Move</dd>

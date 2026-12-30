@@ -16,7 +16,12 @@ Open the URL it prints, usually http://localhost:5173.
 To play from other devices on the same trusted network, run `npm run dev:network` and open the
 "Network" address that starts with `192.168` (yours may start with `10.` or `172.`).
 
-Start game lets you choose a character: Alan, Nora, Hazmat or Striker. They look different but play the same.
+Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look different but play the same.
+
+- **Endless:** survive wave after wave.
+- **Arena:** the same waves, but zombies drop glowing orbs. They slide to you when you are close, and orbs raise
+  your level (up to 20). Each level makes you bigger, stronger and tougher, but also slower and easier to hit, and
+  the camera moves back. Dashing costs orbs instead of time, so it can shrink you again. Arena has its own high score.
 
 | Control | Action |
 |---|---|
@@ -24,7 +29,7 @@ Start game lets you choose a character: Alan, Nora, Hazmat or Striker. They look
 | Mouse / left button | Aim / shoot (hold to keep firing) |
 | 1-4 / mouse wheel | Switch weapon |
 | Space | Jump over barricades and spit, and shoot over barricades (zombies and explosions still hurt) |
-| Shift | Dash (cannot be hurt while dashing) |
+| Shift | Dash (cannot be hurt while dashing; costs orbs in Arena) |
 | R | Reload |
 | P or Esc | Pause |
 | M / N | All sound on/off / music on/off |
@@ -76,7 +81,7 @@ Then open http://localhost:8080. The `dist/` folder also works on any static hos
 
 ## Where things are
 
-- `src/config/gameConfig.ts`: speeds, weapons, pickups, perks, waves, obstacles and difficulty
+- `src/config/gameConfig.ts`: speeds, weapons, pickups, perks, waves, obstacles, difficulty, and Arena levels and orbs
 - `src/sim/`: the game rules on a flat plane, with no 3D code
 - `src/view/`: everything drawn with Three.js
 - `src/ui/`, `index.html`, `src/style.css`: menus and HUD

@@ -1,10 +1,12 @@
 import {
+  ARENA,
   BOSS,
   BULLET_RADIUS,
   COMBO,
   DASH,
   JUMP,
   EXPLODER,
+  ORBS,
   PERK_GRACE_MS,
   PERKS,
   PICKUP_RULES,
@@ -17,6 +19,7 @@ import {
   WEAPONS,
   WORLD,
   ZOMBIES,
+  type GameMode,
   type Obstacle,
   type PerkId,
   type PickupKind,
@@ -26,6 +29,7 @@ import {
 } from "../config/gameConfig";
 import { getDifficulty, getWaveSize, isBossWave, pickZombieKind, type Difficulty } from "./difficulty";
 import { findSpawnPosition, segmentHitsCircle, type Point } from "./geometry";
+import { growthAt, levelFor } from "./growth";
 import { Magazine } from "./Magazine";
 import { Cover, FlowField } from "./obstacles";
 import { offerPerks, type PerkRanks } from "./perks";
@@ -84,6 +88,13 @@ export interface Pickup extends Point {
 export interface PlayerState extends Point {
   health: number;
   maxHealth: number;
+  /** Grows with the level in Arena. */
+  radius: number;
+  /** 1 is the normal size. */
+  size: number;
+  /** Always 0 in Endless. */
+  orbs: number;
+  level: number;
   angle: number;
   moving: boolean;
   invulnerableMs: number;
@@ -102,6 +113,13 @@ export interface Controls {
   moveY: number;
   aim: Point;
   fire: boolean;
+}
+
+/** Dropped by zombies in Arena. Collecting them makes the player grow. */
+export interface Orb extends Point {
+  readonly id: number;
+  readonly value: number;
+  lifeMs: number;
 }
 
 /** Things the view and sound need to react to. */
@@ -126,6 +144,9 @@ export type GameEvent =
   /** `angle` is the direction the hit came in. */
   | { type: "hurt"; x: number; y: number; angle: number }
   | { type: "reload" }
+  | { type: "orb" }
+  /** Only for a level not reached before in this run. */
+  | { type: "levelUp"; level: number }
   | { type: "gameOver"; isRecord: boolean };
 
 /** Part of its walking speed a zombie keeps while swinging. */
@@ -146,6 +167,10 @@ export class Simulation {
     y: WORLD.height / 2,
     health: PLAYER.maxHealth,
     maxHealth: PLAYER.maxHealth,
+    radius: PLAYER.radius,
+    size: 1,
+    orbs: 0,
+    level: 1,
     angle: 0,
     moving: false,
     invulnerableMs: 0,
@@ -168,10 +193,11 @@ export class Simulation {
   perkChoices: PerkId[] = [];
   /** Time left on each power-up. */
   readonly powerUps = { rapidFire: 0, doubleDamage: 0 };
-  readonly score = new ScoreSystem();
+  readonly score: ScoreSystem;
   zombies: Zombie[] = [];
   bullets: Bullet[] = [];
   pickups: Pickup[] = [];
+  orbs: Orb[] = [];
   spits: Spit[] = [];
   wave = 1;
   /** Zombies of this wave that have not appeared yet, not counting the boss. */
@@ -193,12 +219,16 @@ export class Simulation {
   private dashY = 0;
   /** Set once a jump is high enough to clear barricades, until the player lands. */
   private overBarricades = false;
+  private bestLevel = 1;
 
   constructor(
     private readonly isVisible: (x: number, y: number) => boolean = () => false,
     private readonly random: () => number = Math.random,
-    obstacles?: readonly Obstacle[]
+    obstacles?: readonly Obstacle[],
+    readonly mode: GameMode = "endless"
   ) {
+    this.score = new ScoreSystem(mode);
+    if (mode === "arena") this.setOrbs(ARENA.startOrbs);
     this.cover = new Cover(obstacles);
     this.field = new FlowField(this.cover, ZOMBIES.brute.radius);
     this.bossField = new FlowField(this.cover, ZOMBIES.boss.radius);
@@ -218,7 +248,15 @@ export class Simulation {
     return this.magazines[this.weapon];
   }
 
+  /** Orbs a dash costs. Always 0 outside Arena. */
+  get dashCost(): number {
+    if (this.mode !== "arena") return 0;
+    const cost = ARENA.dashCost + this.player.level - 1;
+    return Math.max(1, Math.round(cost * (1 - this.perks.dash * PERKS.dash.amount)));
+  }
+
   get dashCooldownTotalMs(): number {
+    if (this.mode === "arena") return ARENA.dashCooldownMs;
     return DASH.cooldownMs * (1 - this.perks.dash * PERKS.dash.amount);
   }
 
@@ -230,6 +268,7 @@ export class Simulation {
       this.updateWeapon(deltaMs, controls.fire);
       this.updateBullets(deltaMs);
       this.updatePickups(deltaMs);
+      this.updateOrbs(deltaMs);
       this.updateZombies(deltaMs);
       this.updateSpits(deltaMs);
       this.updateWave(deltaMs);
@@ -261,7 +300,8 @@ export class Simulation {
   /** Dashes in the movement direction, or straight back from the aim when standing still. */
   dash(moveX: number, moveY: number): void {
     const { player } = this;
-    if (this.isOver || player.dashCooldownMs > 0) return;
+    if (this.isOver || player.dashCooldownMs > 0 || player.orbs < this.dashCost) return;
+    this.setOrbs(player.orbs - this.dashCost);
     const length = Math.hypot(moveX, moveY);
     this.dashX = length > 0 ? moveX / length : -Math.cos(player.angle);
     this.dashY = length > 0 ? moveY / length : -Math.sin(player.angle);
@@ -369,9 +409,9 @@ export class Simulation {
     // Small steps, so a dash in a slow frame cannot pass through a barricade.
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 10));
     for (let i = 0; i < steps; i++) {
-      player.x = clamp(player.x + dx / steps, PLAYER.radius, WORLD.width - PLAYER.radius);
-      player.y = clamp(player.y + dy / steps, PLAYER.radius, WORLD.height - PLAYER.radius);
-      this.cover.pushOut(player, PLAYER.radius, this.overBarricades);
+      player.x = clamp(player.x + dx / steps, player.radius, WORLD.width - player.radius);
+      player.y = clamp(player.y + dy / steps, player.radius, WORLD.height - player.radius);
+      this.cover.pushOut(player, player.radius, this.overBarricades);
     }
   }
 
@@ -384,7 +424,7 @@ export class Simulation {
     if (player.jumpMs > 0) return;
     this.overBarricades = false;
     // Slides off a barricade when landing on one.
-    this.cover.pushOut(player, PLAYER.radius);
+    this.cover.pushOut(player, player.radius);
     this.events.push({ type: "land", x: player.x, y: player.y });
   }
 
@@ -402,7 +442,7 @@ export class Simulation {
     player.moving = length > 0;
     if (length > 0) {
       // Dividing by the length keeps diagonal movement at the same speed.
-      const speed = PLAYER.speed * (1 + perks.speed * PERKS.speed.amount);
+      const speed = PLAYER.speed * (1 + perks.speed * PERKS.speed.amount) * growthAt(player.level).speed;
       const step = (speed * (deltaMs - dashing)) / 1000 / length;
       this.movePlayer(moveX * step, moveY * step);
     }
@@ -438,6 +478,7 @@ export class Simulation {
       const damage =
         weapon.bulletDamage *
         (1 + perks.damage * PERKS.damage.amount) *
+        growthAt(player.level).damage *
         (powerUps.doubleDamage > 0 ? PICKUP_RULES.damageMultiplier : 1);
       for (let i = 0; i < weapon.pellets; i++) {
         // Bullets start at the player's center so zombies pressed against them can be hit.
@@ -542,6 +583,7 @@ export class Simulation {
   private killZombie(zombie: Zombie, damage = 0, weapon?: WeaponId): void {
     this.removeZombie(zombie);
     this.score.addKill(zombie.stats.points);
+    if (this.mode === "arena") this.dropOrbs(zombie);
     this.events.push({ type: "kill", zombie, damage, weapon });
     if (this.score.combo % COMBO.step === 0) this.events.push({ type: "combo", count: this.score.combo });
   }
@@ -553,13 +595,84 @@ export class Simulation {
     this.pickups = this.pickups.filter((pickup) => {
       pickup.lifeMs -= deltaMs;
       if (pickup.lifeMs <= 0) return false;
-      const reach = PLAYER.radius + PICKUP_RULES.radius;
+      const reach = player.radius + PICKUP_RULES.radius;
       if (Math.hypot(pickup.x - player.x, pickup.y - player.y) > reach) return true;
       // Health packs stay on the ground until they are useful.
       if (pickup.kind === "health" && player.health >= player.maxHealth) return true;
       this.collect(pickup.kind);
       return false;
     });
+  }
+
+  /** Changes the size, health and level to match the orbs held. Losing orbs shrinks the player again. */
+  private setOrbs(orbs: number): void {
+    const { player } = this;
+    player.orbs = orbs;
+    const level = levelFor(orbs);
+    if (level === player.level) return;
+    const growth = growthAt(level);
+    // Health keeps its share of the maximum, so shrinking and growing again cannot be used to heal.
+    const maxHealth = player.maxHealth + growth.extraHealth - growthAt(player.level).extraHealth;
+    player.health = Math.max(1, Math.round((player.health * maxHealth) / player.maxHealth));
+    player.maxHealth = maxHealth;
+    player.level = level;
+    player.size = growth.size;
+    player.radius = PLAYER.radius * growth.size;
+    if (level <= this.bestLevel) return;
+    this.bestLevel = level;
+    this.heal(ARENA.levelUpHeal);
+    this.events.push({ type: "levelUp", level });
+  }
+
+  addOrb(x: number, y: number, value: number): Orb {
+    const { radius, lifetimeMs, maxOnGround } = ORBS;
+    const orb = {
+      id: this.nextId++,
+      x: clamp(x, radius, WORLD.width - radius),
+      y: clamp(y, radius, WORLD.height - radius),
+      value,
+      lifeMs: lifetimeMs
+    };
+    this.cover.pushOut(orb, radius);
+    this.orbs.push(orb);
+    if (this.orbs.length > maxOnGround) this.orbs.shift();
+    return orb;
+  }
+
+  /** Scatters the orbs of a dead zombie around it. */
+  private dropOrbs({ kind, stats, x, y }: Zombie): void {
+    const total = ORBS.drops[kind];
+    const value = total >= ORBS.bigFrom ? ORBS.bigValue : 1;
+    const count = total / value;
+    const start = this.random() * Math.PI * 2;
+    const spread = count > 1 ? stats.radius * 1.3 : 0;
+    for (let i = 0; i < count; i++) {
+      const angle = start + (i / count) * Math.PI * 2;
+      this.addOrb(x + Math.cos(angle) * spread, y + Math.sin(angle) * spread, value);
+    }
+  }
+
+  private updateOrbs(deltaMs: number): void {
+    const { player } = this;
+    let collected = 0;
+    this.orbs = this.orbs.filter((orb) => {
+      orb.lifeMs -= deltaMs;
+      if (orb.lifeMs <= 0) return false;
+      const touching = player.radius + ORBS.radius;
+      const distance = Math.hypot(player.x - orb.x, player.y - orb.y);
+      if (distance > touching + ORBS.pullDistance) return true;
+      const step = (ORBS.pullSpeed * deltaMs) / 1000;
+      if (distance - step <= touching) {
+        collected += orb.value;
+        return false;
+      }
+      orb.x += ((player.x - orb.x) / distance) * step;
+      orb.y += ((player.y - orb.y) / distance) * step;
+      return true;
+    });
+    if (collected === 0) return;
+    this.events.push({ type: "orb" });
+    this.setOrbs(player.orbs + collected);
   }
 
   private collect(kind: PickupKind): void {
@@ -588,7 +701,7 @@ export class Simulation {
 
   /** Whether the zombie could hit the player from where it stands. */
   private canReach(zombie: Zombie, reach: number): boolean {
-    const touching = zombie.stats.radius + PLAYER.radius;
+    const touching = zombie.stats.radius + this.player.radius;
     const distance = this.distanceToPlayer(zombie);
     return distance <= touching || (distance <= touching + reach && this.cover.isClear(zombie, this.player));
   }
@@ -625,7 +738,7 @@ export class Simulation {
     const { radius } = zombie.stats;
     const distance = Math.hypot(player.x - zombie.x, player.y - zombie.y);
     // Stop once touching, so zombies surround the player instead of standing on them.
-    const reach = (radius + PLAYER.radius) * 0.8;
+    const reach = (radius + player.radius) * 0.8;
     if (distance <= reach) {
       zombie.angle = this.angleToPlayer(zombie);
       return;
@@ -703,7 +816,7 @@ export class Simulation {
       boss.x += Math.cos(boss.angle) * step;
       boss.y += Math.sin(boss.angle) * step;
       boss.chargeMs = Math.max(0, boss.chargeMs - deltaMs);
-      if (this.distanceToPlayer(boss) < radius + PLAYER.radius) this.hurtPlayer(boss.stats.damage, boss.angle);
+      if (this.distanceToPlayer(boss) < radius + this.player.radius) this.hurtPlayer(boss.stats.damage, boss.angle);
       const atEdge =
         boss.x < radius || boss.y < radius || boss.x > WORLD.width - radius || boss.y > WORLD.height - radius;
       if (this.cover.pushOut(boss, radius) || atEdge) {
@@ -748,7 +861,7 @@ export class Simulation {
       if (this.isOver) return true;
       const end = { x: spit.x + Math.cos(spit.angle) * step, y: spit.y + Math.sin(spit.angle) * step };
       const wall = this.cover.firstHit(spit, end);
-      const t = segmentHitsCircle(spit, end, player, PLAYER.radius + SPIT.radius);
+      const t = segmentHitsCircle(spit, end, player, player.radius + SPIT.radius);
       // Dashing goes through it, and it flies under a jump.
       const avoided = player.dashMs > 0 || jumpHeight(player) >= JUMP.clearHeight;
       if (t !== null && t <= (wall ?? 1) && !avoided) {

@@ -1,6 +1,6 @@
 import {
   BOSS, CHARACTER_ORDER, LOW_HEALTH, PERK_CHOICES, PICKUPS, STORAGE_KEYS, WEAPON_ORDER,
-  type CharacterId, type PerkId
+  type CharacterId, type GameMode, type PerkId
 } from "./config/gameConfig";
 import { Input } from "./Input";
 import { loadHighScore } from "./sim/ScoreSystem";
@@ -28,6 +28,7 @@ export class App {
   private readonly sfx = new Sfx();
   private readonly ui = new GameUI((action, value) => this.act(action, value));
   private character = CHARACTER_ORDER.find((id) => id === readStorage(STORAGE_KEYS.character)) ?? CHARACTER_ORDER[0];
+  private mode: GameMode = "endless";
   private lastTime = 0;
   private heartbeatMs = 0;
 
@@ -50,7 +51,7 @@ export class App {
   }
 
   private newRun(): Simulation {
-    const sim = new Simulation(this.view.isVisible);
+    const sim = new Simulation(this.view.isVisible, Math.random, undefined, this.mode);
     this.view.reset(sim);
     return sim;
   }
@@ -61,7 +62,7 @@ export class App {
     if (action === "music") this.toggleMusic();
     this.sfx.play("click");
     if (action === "start") this.start();
-    else if (action === "characters") this.openCharacters();
+    else if (action === "mode") this.openCharacters(value as GameMode);
     else if (action === "character") this.chooseCharacter(value as CharacterId);
     else if (action === "resume") this.resume();
     else if (action === "menu") this.openMenu();
@@ -98,11 +99,12 @@ export class App {
   private openMenu(): void {
     this.sim = this.newRun();
     this.state = "menu";
-    this.ui.setHighScore(loadHighScore());
+    this.ui.setHighScores(loadHighScore("endless"), loadHighScore("arena"));
     this.ui.show("menu");
   }
 
-  private openCharacters(): void {
+  private openCharacters(mode: GameMode): void {
+    this.mode = mode;
     this.state = "characters";
     this.ui.show("characters");
   }
@@ -225,6 +227,7 @@ export class App {
       this.ui.announce(PICKUPS[event.kind].name);
       if (event.kind === "nuke") this.ui.flashBlast();
     }
+    if (event.type === "levelUp") this.ui.announce(`Level ${event.level}`);
     if (event.type === "combo") this.ui.announce(`${event.count} kill combo!`);
     if (event.type === "waveStart") {
       this.ui.announce(event.isBoss ? `Wave ${event.wave}: ${BOSS.name}` : `Wave ${event.wave}`);

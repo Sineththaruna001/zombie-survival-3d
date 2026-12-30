@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
     if (m.type() === "error") list.push(m.text());
   });
   await page.goto("/?debug");
-  await expect(page.getByRole("button", { name: "Start game" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Endless" })).toBeVisible();
 });
 
 test.afterEach(({ page }) => {
@@ -54,8 +54,8 @@ const addZombie = (page: Page, dx: number, dy: number, kind = "walker") =>
     { dx, dy, kind }
   );
 
-test("clicking start begins a run without firing", async ({ page }) => {
-  await page.getByRole("button", { name: "Start game" }).click();
+test("choosing Endless begins a run without firing", async ({ page }) => {
+  await page.getByRole("button", { name: "Endless" }).click();
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(async () => (await state(page)).elapsed).toBeGreaterThan(300);
   expect((await state(page)).ammo).toBe(24);
@@ -71,7 +71,7 @@ test("the chosen character plays the run and is remembered", async ({ page }) =>
         .filter(([, { model }]: any) => model.visible)
         .map(([id, { grip }]: any) => [id, grip.children.filter((gun: any) => gun.visible).map((gun: any) => gun.name)]);
     });
-  await page.getByRole("button", { name: "Start game" }).click();
+  await page.getByRole("button", { name: "Endless" }).click();
   await expect(chosen).toContainText("Alan");
   await page.getByRole("button", { name: "Hazmat" }).click();
   await expect(chosen).toContainText("Hazmat");
@@ -87,7 +87,7 @@ test("the chosen character plays the run and is remembered", async ({ page }) =>
   await expect.poll(visible).toEqual([["nora", ["shotgun"]]]);
 
   await page.reload();
-  await page.getByRole("button", { name: "Start game" }).click();
+  await page.getByRole("button", { name: "Endless" }).click();
   await expect(chosen).toContainText("Nora");
   await page.keyboard.press("Escape");
   await expect(page.locator("#menu")).toBeVisible();
@@ -175,7 +175,7 @@ test("death shows results, saves the high score, and play again resets", async (
 
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Main menu" }).click();
-  await expect(page.locator("#menu-best")).toHaveText("High score: 120");
+  await expect(page.locator("#menu-best")).toHaveText("High scores: Endless 120 | Arena 0");
 });
 
 test("pause freezes the run and resume continues it", async ({ page }) => {
@@ -340,4 +340,60 @@ test("the music setting is remembered", async ({ page }) => {
   await expect(page.locator("#music")).toHaveText("Music: off");
   await page.keyboard.press("n");
   await expect(page.locator("#music")).toHaveText("Music: on");
+});
+
+test("in Arena the player collects orbs, grows, and pays for dashes", async ({ page }) => {
+  await page.getByRole("button", { name: "Arena" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
+  await expect(page.locator("#dash-text")).toHaveText("Dash costs 3 orbs");
+  const look = () =>
+    page.evaluate(() => {
+      const { sim, view } = (window as any).__app;
+      return { distance: view.camera.position.y as number, size: view.player.body.scale.x as number, orbs: sim.player.orbs as number };
+    });
+  const before = await look();
+  await page.evaluate(() => {
+    const { sim } = (window as any).__app;
+    sim.untilSpawnMs = Infinity;
+    for (let i = 0; i < 24; i++) sim.addOrb(sim.player.x + 60, sim.player.y, 5);
+  });
+  await expect(page.locator("#toast")).toHaveText("Level 6");
+  await expect(page.locator("#growth-text")).toHaveText("Level 6 | 126 / 147 orbs");
+  await expect.poll(async () => (await look()).size).toBeGreaterThan(1.2);
+  await expect.poll(async () => (await look()).distance).toBeGreaterThan(before.distance * 1.14);
+
+  // Aiming still works from further away.
+  const spot = await addZombie(page, 260, 120);
+  await page.mouse.move(spot.x, spot.y);
+  await page.mouse.down();
+  await expect.poll(async () => (await state(page)).score).toBe(10);
+  await page.mouse.up();
+  await page.keyboard.press("Shift");
+  await expect.poll(async () => (await look()).orbs).toBeLessThan(120);
+});
+
+test("Arena keeps its own high score, and a new run starts small", async ({ page }) => {
+  await page.getByRole("button", { name: "Arena" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.evaluate(() => {
+    const { sim } = (window as any).__app;
+    sim.untilSpawnMs = Infinity;
+    sim.addOrb(sim.player.x, sim.player.y, 100);
+    sim.score.addKill(70);
+  });
+  await expect(page.locator("#growth-text")).toContainText("Level 5");
+  await page.evaluate(() => ((window as any).__app.sim.player.health = 5));
+  await addZombie(page, 20, 0);
+  await expect(page.locator("#over-stats")).toContainText("Level 5");
+  await expect(page.getByRole("button", { name: "Play again" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Main menu" }).click();
+  await expect(page.locator("#menu-best")).toHaveText("High scores: Endless 0 | Arena 70");
+  await page.getByRole("button", { name: "Endless" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator("#growth")).toBeHidden();
+  await expect(page.locator("#dash-text")).toHaveText("Dash ready");
 });

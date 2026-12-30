@@ -28,6 +28,7 @@ export class PlayerView {
   private flashMs = 0;
   private hurtMs = 0;
   private readonly hurtAxis = new THREE.Vector3();
+  private size = 1;
   private lastX = 0;
   private lastY = 0;
 
@@ -108,6 +109,7 @@ export class PlayerView {
   /** Forgets the last hit when a new run starts. */
   reset(): void {
     this.hurtMs = 0;
+    this.size = 1;
     this.character.stopFlinch();
   }
 
@@ -115,6 +117,8 @@ export class PlayerView {
   update(player: PlayerState, isOver: boolean, deltaMs: number, isArmed = true): void {
     this.group.position.set(toX(player.x), 0, toZ(player.y));
     this.body.rotation.y = -player.angle;
+    this.size += (player.size - this.size) * (1 - Math.exp(-deltaMs / 180));
+    this.body.scale.setScalar(this.size);
     // The rules stop when the player dies, so someone who died in the air still has to fall.
     this.body.position.y = isOver
       ? Math.max(0, this.body.position.y - (deltaMs / 1000) * 6)

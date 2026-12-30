@@ -1,7 +1,8 @@
 import {
-  BOSS, CHARACTER_ORDER, CHARACTERS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS,
+  ARENA, ARENA_DASH_PERK, BOSS, CHARACTER_ORDER, CHARACTERS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS,
   type CharacterId, type PerkId
 } from "../config/gameConfig";
+import { levelProgress, orbsForLevel } from "../sim/growth";
 import type { Simulation } from "../sim/Simulation";
 import { formatTime } from "../utils/format";
 
@@ -27,6 +28,8 @@ export class GameUI {
   private readonly hurt = find("hurt");
   private readonly blast = find("blast");
   private readonly dashBar = find("dash-bar");
+  private readonly growth = find("growth");
+  private readonly growthBar = find("growth-bar");
   private readonly toast = find("toast");
   private readonly lowHealth = find("low-health");
   private readonly combo = find("combo");
@@ -87,9 +90,9 @@ export class GameUI {
   }
 
   /** Buttons start disabled, so frantic clicking at the end of a run does not skip the results. */
-  showGameOver({ score, wave }: Simulation, isRecord: boolean): void {
+  showGameOver({ score, wave, mode, player }: Simulation, isRecord: boolean): void {
     find("over-score").textContent = `Score ${score.score}`;
-    find("over-stats").textContent = `Wave ${wave} | Survived ${formatTime(score.elapsedMs)} | Kills ${score.kills} | Best combo ${score.bestCombo}`;
+    find("over-stats").textContent = `${mode === "arena" ? `Level ${player.level} | ` : ""}Wave ${wave} | Survived ${formatTime(score.elapsedMs)} | Kills ${score.kills} | Best combo ${score.bestCombo}`;
     const best = find("over-best");
     best.textContent = isRecord ? "New high score!" : `High score ${score.highScore}`;
     best.classList.toggle("record", isRecord);
@@ -103,7 +106,7 @@ export class GameUI {
     }, 600);
   }
 
-  showPerks({ perks, wave }: Simulation, choices: readonly PerkId[]): void {
+  showPerks({ perks, wave, mode }: Simulation, choices: readonly PerkId[]): void {
     find("perks-title").textContent = `Wave ${wave} cleared`;
     const buttons = choices.map((id, i) => {
       const { name, description, maxRank } = PERKS[id];
@@ -111,7 +114,7 @@ export class GameUI {
       button.dataset.action = "perk";
       button.dataset.value = id;
       button.disabled = true;
-      const lines = [`${i + 1}. ${name}`, description, `Rank ${perks[id] + 1} of ${maxRank}`];
+      const lines = [`${i + 1}. ${name}`, mode === "arena" && id === "dash" ? ARENA_DASH_PERK : description, `Rank ${perks[id] + 1} of ${maxRank}`];
       for (const line of lines) {
         const span = document.createElement("span");
         span.textContent = line;
@@ -140,8 +143,8 @@ export class GameUI {
     this.fade(this.blast, 700);
   }
 
-  setHighScore(value: number): void {
-    find("menu-best").textContent = `High score: ${value}`;
+  setHighScores(endless: number, arena: number): void {
+    find("menu-best").textContent = `High scores: Endless ${endless} | Arena ${arena}`;
   }
 
   setMusic(on: boolean): void {
@@ -175,9 +178,13 @@ export class GameUI {
       this.text("combo-count", `${score.combo} combo`);
       this.text("combo-multiplier", score.multiplier > 1 ? `Score x${score.multiplier}` : "");
     }
-    const dashReady = player.dashCooldownMs === 0;
-    this.dashBar.style.transform = `scaleX(${1 - player.dashCooldownMs / sim.dashCooldownTotalMs})`;
-    this.text("dash-text", dashReady ? "Dash ready" : "Dash");
+    this.updateDash(sim);
+    this.growth.hidden = sim.mode !== "arena";
+    if (sim.mode === "arena") {
+      this.growthBar.style.transform = `scaleX(${levelProgress(player.orbs)})`;
+      const goal = player.level < ARENA.maxLevel ? ` / ${orbsForLevel(player.level + 1)}` : "";
+      this.text("growth-text", `Level ${player.level} | ${player.orbs}${goal} orbs`);
+    }
     this.text("ammo", magazine.reloading ? "Reloading..." : `Ammo ${magazine.ammo} / ${magazine.size}`);
     for (const { id, slot, ammo } of this.slots) {
       slot.classList.toggle("active", id === sim.weapon);
@@ -198,6 +205,19 @@ export class GameUI {
     if (boss) this.bossBar.style.transform = `scaleX(${boss.health / boss.maxHealth})`;
     this.text("score", `Score ${score.score}`);
     this.text("best", `Best ${Math.max(score.score, score.highScore)}`);
+  }
+
+  /** In Arena the bar fills with the orbs a dash costs, otherwise with time. */
+  private updateDash(sim: Simulation): void {
+    const { player, dashCost } = sim;
+    if (dashCost > 0) {
+      const canPay = player.orbs >= dashCost;
+      this.dashBar.style.transform = `scaleX(${Math.min(1, player.orbs / dashCost)})`;
+      this.text("dash-text", `Dash ${canPay ? "costs" : "needs"} ${dashCost} ${dashCost === 1 ? "orb" : "orbs"}`);
+      return;
+    }
+    this.dashBar.style.transform = `scaleX(${1 - player.dashCooldownMs / sim.dashCooldownTotalMs})`;
+    this.text("dash-text", player.dashCooldownMs === 0 ? "Dash ready" : "Dash");
   }
 
   /** Skips unchanged text, so the browser does no layout work on most frames. */

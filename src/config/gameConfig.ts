@@ -98,6 +98,9 @@ export const PERKS: Record<PerkId, { name: string; description: string; maxRank:
   dash: { name: "Adrenaline", description: "20% shorter dash cooldown", maxRank: 3, amount: 0.2 }
 };
 
+/** Arena dashes cost orbs instead of time. */
+export const ARENA_DASH_PERK = "20% cheaper dashes";
+
 export const PERK_CHOICES = 3;
 /** Short immunity after choosing a perk, to find your bearings again. */
 export const PERK_GRACE_MS = 800;
@@ -273,9 +276,46 @@ export const CHARACTERS: Record<CharacterId, { name: string }> = {
 
 export const CHARACTER_ORDER = Object.keys(CHARACTERS) as CharacterId[];
 
+/** Endless is the classic game. In Arena, zombies drop orbs that make the player grow. */
+export type GameMode = "endless" | "arena";
+
+export const ARENA = {
+  startOrbs: 6,
+  /** Level 2 needs this many orbs. The curve makes every further level cost more. */
+  orbsPerLevel: 10,
+  levelCurve: 1.5,
+  maxLevel: 20,
+  sizePerLevel: 0.055,
+  healthPerLevel: 10,
+  damagePerLevel: 0.05,
+  /** Big players are slower, so growing has a price. */
+  slowerPerLevel: 0.015,
+  /** Healed when reaching a level for the first time in a run. */
+  levelUpHeal: 20,
+  /** Orbs spent on a dash at level 1. It costs one more at each level. */
+  dashCost: 3,
+  /** Pause between dashes, so players with many orbs cannot stay unhurt forever. */
+  dashCooldownMs: 500
+} as const;
+
+export const ORBS = {
+  /** Orbs dropped by each zombie. */
+  drops: { walker: 1, runner: 1, spitter: 2, exploder: 2, brute: 5, boss: 30 } satisfies Record<ZombieKind, number>,
+  /** Large drops fall as fewer, bigger orbs of this value. */
+  bigValue: 5,
+  bigFrom: 10,
+  radius: 10,
+  /** Orbs slide to the player from this far past their edge. */
+  pullDistance: 95,
+  pullSpeed: 460,
+  lifetimeMs: 30_000,
+  maxOnGround: 250
+} as const;
+
 export const STORAGE_KEYS = {
   character: "zombie-survival-3d.character",
   highScore: "zombie-survival-3d.highScore",
+  arenaHighScore: "zombie-survival-3d.arenaHighScore",
   muted: "zombie-survival-3d.muted",
   musicOff: "zombie-survival-3d.musicOff"
 } as const;
