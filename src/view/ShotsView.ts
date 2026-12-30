@@ -69,7 +69,8 @@ export class ShotsView {
   private flares: Flare[] = [];
   private readonly rays = new Map<Bullet, Ray>();
   private readonly origins = new WeakMap<Bullet, Origin>();
-  private readonly muzzle = new THREE.Vector3();
+  /** Where each survivor last fired from. */
+  private readonly muzzles = new Map<number, THREE.Vector3>();
   private readonly dummy = new THREE.Object3D();
   private readonly tint = new THREE.Color();
   private readonly from = new THREE.Vector3();
@@ -89,11 +90,12 @@ export class ShotsView {
   clear(): void {
     this.flares = [];
     this.rays.clear();
+    this.muzzles.clear();
   }
 
   /** The burst of light at the muzzle. */
-  fire(weapon: WeaponId, muzzle: THREE.Vector3, angle: number): void {
-    this.muzzle.copy(muzzle);
+  fire(weapon: WeaponId, muzzle: THREE.Vector3, angle: number, by: number): void {
+    this.muzzles.set(by, muzzle);
     const push = (speed: number, spread = 0) => {
       const turn = angle + (Math.random() - 0.5) * spread;
       return new THREE.Vector3(Math.cos(turn) * speed, (Math.random() - 0.3) * spread, Math.sin(turn) * speed);
@@ -196,7 +198,8 @@ export class ShotsView {
       const flown = bullet.travelled / UNITS_PER_METRE;
       const forward = new THREE.Vector3(Math.cos(bullet.angle), 0, Math.sin(bullet.angle));
       const center = new THREE.Vector3(toX(bullet.x), GUN_HEIGHT + 0.06 + bullet.height * JUMP.heightMetres, toZ(bullet.y));
-      const offset = this.muzzle.clone().sub(center.addScaledVector(forward, -flown));
+      const from = center.addScaledVector(forward, -flown);
+      const offset = (this.muzzles.get(bullet.by) ?? from).clone().sub(from);
       const start = offset.dot(forward);
       origin = { start, offset: offset.addScaledVector(forward, -start) };
       this.origins.set(bullet, origin);

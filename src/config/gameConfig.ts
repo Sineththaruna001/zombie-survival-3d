@@ -276,7 +276,7 @@ export const CHARACTERS: Record<CharacterId, { name: string }> = {
 
 export const CHARACTER_ORDER = Object.keys(CHARACTERS) as CharacterId[];
 
-/** Endless is the classic game. In Arena, zombies drop orbs that make the player grow. */
+/** Endless is the classic game. In Arena, rivals fight over the orbs that zombies drop, and grow. */
 export type GameMode = "endless" | "arena";
 
 export const ARENA = {
@@ -295,8 +295,36 @@ export const ARENA = {
   /** Orbs spent on a dash at level 1. It costs one more at each level. */
   dashCost: 3,
   /** Pause between dashes, so players with many orbs cannot stay unhurt forever. */
-  dashCooldownMs: 500
+  dashCooldownMs: 500,
+  /** Computer rivals in a game alone. Online they fill the places nobody has taken. */
+  bots: 8,
+  /** Rivals start with up to this many extra orbs. */
+  botStartOrbs: 60,
+  /** Shots do this share of their damage to other survivors, so fights last long enough to escape. */
+  rivalDamage: 0.22,
+  /** Points for defeating a survivor, and more for each of their levels. */
+  rivalPoints: 50,
+  rivalPointsPerLevel: 15,
+  /** Share of the orbs a dead survivor leaves behind, in this many pieces at most. */
+  pileShare: 0.7,
+  pilePieces: 30,
+  shieldMs: 2500,
+  botRespawnMs: 4000,
+  /** Zombies keep coming, up to this many on the whole map. */
+  maxZombies: 90,
+  spawnIntervalMs: 130,
+  /** Zombies near a survivor are as dangerous as in the wave of their level times this. */
+  wavePerLevel: 0.75,
+  bossEveryMs: 100_000,
+  maxPickups: 14,
+  /** A nuke clears zombies this close. */
+  nukeRadius: 900
 } as const;
+
+export const BOT_NAMES = [
+  "Rook", "Juno", "Viper", "Moss", "Pixel", "Echo", "Bishop", "Nova", "Diesel", "Wren", "Fang", "Sable", "Tango",
+  "Comet", "Ash", "Raven", "Bolt", "Clover", "Grit", "Onyx", "Pepper", "Quill", "Rusty", "Storm"
+] as const;
 
 export const ORBS = {
   /** Orbs dropped by each zombie. */
@@ -309,11 +337,12 @@ export const ORBS = {
   pullDistance: 95,
   pullSpeed: 460,
   lifetimeMs: 30_000,
-  maxOnGround: 250
+  maxOnGround: 400
 } as const;
 
 export const STORAGE_KEYS = {
   character: "zombie-survival-3d.character",
+  name: "zombie-survival-3d.name",
   highScore: "zombie-survival-3d.highScore",
   arenaHighScore: "zombie-survival-3d.arenaHighScore",
   muted: "zombie-survival-3d.muted",

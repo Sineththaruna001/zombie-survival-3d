@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SPAWN, UNITS_PER_METRE, ZOMBIES, type ZombieKind } from "../config/gameConfig";
+import { ARENA, SPAWN, UNITS_PER_METRE, ZOMBIES, type ZombieKind } from "../config/gameConfig";
 import type { Zombie } from "../sim/Simulation";
 import { AnimatedCrowd, type Pose } from "./AnimatedCrowd";
 import type { Models, ZombieModelName } from "./models";
@@ -87,7 +87,7 @@ export class HordeView {
       const looks = Object.entries(LOOKS).filter(([, look]) => look.model === name);
       const clips = looks.flatMap(([, look]) => [look.move, look.attack, ...(look.swing ? [look.swing.clip] : [])]);
       if (looks.some(([kind]) => kind === "boss")) clips.push(CHARGE);
-      const crowd = new AnimatedCrowd(models.zombies[name], [...clips, "Idle", "Death"], SPAWN.maxAlive + MAX_CORPSES + 1);
+      const crowd = new AnimatedCrowd(models.zombies[name], [...clips, "Idle", "Death"], Math.max(SPAWN.maxAlive, ARENA.maxZombies) + MAX_CORPSES + 1);
       this.crowds.set(name, crowd);
       this.group.add(crowd.mesh);
     }

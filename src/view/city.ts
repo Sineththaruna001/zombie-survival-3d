@@ -1,22 +1,41 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { UNITS_PER_METRE, type CarModel, type Obstacle } from "../config/gameConfig";
+import { MAPS, type GameMap } from "../config/maps";
 import { createCars, type CarPlacement } from "./cars";
 import { seeded } from "./GroundView";
 import { placeProp, type Models, type Placement, type PropName } from "./models";
-import { toX, toZ, WORLD_DEPTH, WORLD_WIDTH } from "./space";
+import { toX, toZ } from "./space";
 
-const EDGE_X = WORLD_WIDTH / 2 + 0.4;
-const EDGE_Z = WORLD_DEPTH / 2 + 0.4;
+/** Where the barriers stand, in metres from the middle. */
+function edges({ left, right, top, bottom }: GameMap): [number, number] {
+  return [(right - left) / 2 / UNITS_PER_METRE + 0.4, (bottom - top) / 2 / UNITS_PER_METRE + 0.4];
+}
+
+/** How much longer the sides are than those of the Endless map. Things along them are spread out to match. */
+function stretch(map: GameMap): [number, number] {
+  const [x, z] = edges(map);
+  const [baseX, baseZ] = edges(MAPS.endless);
+  return [x / baseX, z / baseZ];
+}
+
+/** The roads that leave the map on each side, in metres from the middle. */
+function roads(gap: number, edge: number): number[] {
+  return [-1, 0, 1].map((i) => (i * gap) / UNITS_PER_METRE).filter((at) => Math.abs(at) < edge);
+}
 
 /** Street lamps stand behind the barriers and lean over them. */
-const LAMPS: readonly Placement[] = [
+function lamps(map: GameMap): Placement[] {
+  const [EDGE_X, EDGE_Z] = edges(map);
+  const [sx, sz] = stretch(map);
+  return [
   { x: -6, z: -EDGE_Z - 1.2, turn: 0 }, { x: 12, z: -EDGE_Z - 1.2, turn: 0 }, { x: -30, z: -EDGE_Z - 1.2, turn: 0 },
   { x: -EDGE_X - 1.2, z: -7, turn: Math.PI / 2 }, { x: -EDGE_X - 1.2, z: 12, turn: Math.PI / 2 },
   { x: EDGE_X + 1.2, z: -8, turn: -Math.PI / 2 }, { x: EDGE_X + 1.2, z: 9, turn: -Math.PI / 2 }
-];
+  ].map(({ x, z, turn }) => (turn === 0 ? { x: x * sx, z, turn } : { x, z: z * sz, turn }));
+}
 /** Where the bulb of each lamp is. */
-export const LAMP_BULBS = LAMPS.map(({ x, z, turn }) =>
+export const lampBulbs = (map: GameMap): THREE.Vector3[] => lamps(map).map(({ x, z, turn }) =>
   new THREE.Vector3(x + Math.sin(turn) * 1.1, 6.25, z + Math.cos(turn) * 1.1));
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number, turn = 0): THREE.BoxGeometry {
@@ -39,7 +58,7 @@ function addMerged(
 }
 
 /** Builds everything tall around the play area. The ground is in GroundView. */
-export function createCity({ props, cars }: Models): THREE.Group {
+export function createCity({ props, cars }: Models, map: GameMap): THREE.Group {
   const city = new THREE.Group();
   const random = seeded(7);
   const between = (min: number, max: number) => min + random() * (max - min);
@@ -47,7 +66,7 @@ export function createCity({ props, cars }: Models): THREE.Group {
 
   // Concrete barriers mark the edge of the play area.
   const barriers: THREE.BufferGeometry[] = [];
-  const [edgeX, edgeZ] = [EDGE_X, EDGE_Z];
+  const [edgeX, edgeZ] = edges(map);
   for (let x = -edgeX + 1.2; x < edgeX; x += 2.5) {
     for (const s of [-1, 1]) barriers.push(box(2.3, 0.9, 0.45, x, 0.45, s * edgeZ, between(-0.05, 0.05)));
   }
@@ -56,8 +75,8 @@ export function createCity({ props, cars }: Models): THREE.Group {
   }
   addMerged(city, barriers, lambert(0x8a8f8a));
 
-  addScenery(city, props, cars, edgeX, edgeZ);
-  addBuildings(city, edgeX, edgeZ, between);
+  addScenery(city, props, cars, map);
+  addBuildings(city, map, between);
   return city;
 }
 
@@ -66,20 +85,25 @@ function addScenery(
   city: THREE.Group,
   props: THREE.Object3D,
   cars: THREE.Object3D,
-  edgeX: number,
-  edgeZ: number
+  map: GameMap
 ): void {
+  const [edgeX, edgeZ] = edges(map);
+  const [sx, sz] = stretch(map);
+  const roadsX = roads(map.roadGapX, edgeX);
+  const roadsZ = roads(map.roadGapY, edgeZ);
+  const north = (x: number, z: number, turn: number) => roadsX.map((road) => ({ x: road + x, z, turn }));
+  const side = (x: number, z: number, turn: number) => roadsZ.map((road) => ({ x, z: road + z, turn }));
   const add = (name: PropName, places: [number, number, number][]) =>
-    city.add(placeProp(props, name, places.map(([x, z, turn]) => ({ x, z, turn }))));
+    city.add(placeProp(props, name, places.map(([x, z, turn]) => (Math.abs(z) > edgeZ ? { x: x * sx, z, turn } : { x, z: z * sz, turn }))));
   city.add(createCars(cars, {
-    truck: [{ x: -1.7, z: -edgeZ - 3.6, turn: 0.35 }, { x: edgeX + 3.6, z: -0.8, turn: 1.9 }],
-    sedan: [{ x: 2.2, z: -edgeZ - 3.4, turn: 2.7 }, { x: -edgeX - 3.6, z: 0.9, turn: 1.25 }],
-    crossover: [{ x: -1.9, z: edgeZ + 3.2, turn: 1.1 }, { x: 2.7, z: edgeZ + 3.8, turn: 2.2 }]
+    truck: [...north(-1.7, -edgeZ - 3.6, 0.35), ...side(edgeX + 3.6, -0.8, 1.9)],
+    sedan: [...north(2.2, -edgeZ - 3.4, 2.7), ...side(-edgeX - 3.6, 0.9, 1.25)],
+    crossover: [...north(-1.9, edgeZ + 3.2, 1.1), ...north(2.7, edgeZ + 3.8, 2.2)]
   }));
   add("Container_Red", [[-15, -edgeZ - 2.6, Math.PI], [24, -edgeZ - 2.6, 0.1], [edgeX + 2.8, 14, Math.PI / 2]]);
   add("Container_Green", [[-21.5, -edgeZ - 2.7, 0], [-edgeX - 2.8, -15, Math.PI / 2], [edgeX + 2.8, -17, 1.5]]);
-  city.add(placeProp(props, "StreetLights", LAMPS));
-  const bulbs = LAMP_BULBS.map(({ x, y, z }) => new THREE.SphereGeometry(0.2, 10, 6).scale(1, 0.4, 1).translate(x, y, z));
+  city.add(placeProp(props, "StreetLights", lamps(map)));
+  const bulbs = lampBulbs(map).map(({ x, y, z }) => new THREE.SphereGeometry(0.2, 10, 6).scale(1, 0.4, 1).translate(x, y, z));
   city.add(new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ color: 0xffdca6 })));
   add("FireHydrant", [[6.5, -edgeZ - 1.1, 0], [-edgeX - 1.1, 6, 1.5], [edgeX + 1.2, 19, -1.5]]);
   add("TrashBag_2", [[8, -edgeZ - 1.3, 0.4], [-11, -edgeZ - 1.3, 2], [edgeX + 1.4, 5, 1], [-edgeX - 1.4, -9, 4]]);
@@ -122,10 +146,11 @@ export function createObstacles(obstacles: readonly Obstacle[], { props, cars }:
 
 function addBuildings(
   city: THREE.Group,
-  edgeX: number,
-  edgeZ: number,
+  map: GameMap,
   between: (min: number, max: number) => number
 ): void {
+  const [edgeX, edgeZ] = edges(map);
+  const isRoad = (at: number, list: number[]) => list.some((road) => Math.abs(at - road) < 7);
   const parts: THREE.BufferGeometry[] = [];
   const add = (x: number, z: number, w: number, h: number, d: number) => {
     const geometry = box(w, h, d, x, h / 2, z);
@@ -141,21 +166,21 @@ function addBuildings(
 
   // The side nearest the camera stays empty, because buildings there would hide the player.
   for (let x = -edgeX - 8; x < edgeX + 8; x += 10) {
-    if (Math.abs(x + 1) < 7) continue;
+    if (isRoad(x + 1, roads(map.roadGapX, edgeX))) continue;
     add(x, -edgeZ - between(9, 11), between(7, 9), between(8, 22), between(8, 10));
   }
   for (let z = -edgeZ; z < edgeZ - 4; z += 10) {
-    if (Math.abs(z) < 7) continue;
+    if (isRoad(z, roads(map.roadGapY, edgeZ))) continue;
     for (const s of [-1, 1]) {
       add(s * (edgeX + between(9, 11)), z, between(8, 10), between(7, 18), between(7, 9));
     }
   }
 
-  const { map, lights } = createWindowTextures();
+  const { map: walls, lights } = createWindowTextures();
   addMerged(
     city,
     parts,
-    new THREE.MeshLambertMaterial({ map, emissiveMap: lights, emissive: 0xffffff, emissiveIntensity: 0.8 })
+    new THREE.MeshLambertMaterial({ map: walls, emissiveMap: lights, emissive: 0xffffff, emissiveIntensity: 0.8 })
   );
 }
 

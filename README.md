@@ -19,9 +19,12 @@ To play from other devices on the same trusted network, run `npm run dev:network
 Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look different but play the same.
 
 - **Endless:** survive wave after wave.
-- **Arena:** the same waves, but zombies drop glowing orbs. They slide to you when you are close, and orbs raise
-  your level (up to 20). Each level makes you bigger, stronger and tougher, but also slower and easier to hit, and
-  the camera moves back. Dashing costs orbs instead of time, so it can shrink you again. Arena has its own high score.
+- **Arena:** a map three times as big, with 8 computer rivals (marked "bot") and zombies that never stop coming.
+  Zombies drop glowing orbs that slide to you when you are close, and orbs raise your level (up to 20). Each level
+  makes you bigger, stronger and tougher, but also slower and easier to hit, and brings an upgrade to choose with
+  Q, E or F while you fight. Dashing costs orbs. Whoever dies leaves most of their orbs for the others, and starts
+  again in the same game. The leaderboard counts orbs.
+- **Online:** the same Arena with up to 12 people. Bots take the free places. It needs the game server, see below.
 
 | Control | Action |
 |---|---|
@@ -31,7 +34,8 @@ Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look differ
 | Space | Jump over barricades and spit, and shoot over barricades (zombies and explosions still hurt) |
 | Shift | Dash (cannot be hurt while dashing; costs orbs in Arena) |
 | R | Reload |
-| P or Esc | Pause |
+| Q / E / F | Choose an upgrade in Arena |
+| P or Esc | Pause (an online game goes on) |
 | M / N | All sound on/off / music on/off |
 
 ## Weapons, pickups and upgrades
@@ -62,6 +66,34 @@ arms and leap at you instead. Special attacks are announced by the zombie blinki
 Cars and barricades block movement, bullets, spit and explosions. Their layout is `OBSTACLES` in
 `src/config/gameConfig.ts`; leave gaps of at least 100 so the boss fits through.
 
+## Online games
+
+The server in `server/` runs the online games and also serves the built game, so one address is enough:
+
+```bash
+npm run build
+npm start           # http://localhost:8080
+```
+
+While developing, run `npm run dev:server` next to `npm run dev`.
+
+The server decides everything: browsers only send what the player wants to do. It runs the same rules as a game
+alone and sends each player what is near them 20 times a second. Messages are in `src/net/protocol.ts`; raise
+`PROTOCOL` when they change.
+
+To play over the internet, run it on any host for Node.js 22 that allows WebSockets:
+
+- Build command: `npm ci --include=dev && npm run build`
+- Start command: `npm start`
+- Run a single copy, because each copy has its own games.
+
+| Setting | Meaning |
+|---|---|
+| `PORT` | Port to listen on. Most hosts set this themselves |
+| `TRUST_PROXY=1` | Needed when the host puts a proxy in front, so the limit per address counts real players |
+| `MAX_ROOMS`, `MAX_PER_ADDRESS` | Limits: 10 games, and 8 connections from one address |
+| `VITE_SERVER_URL` | Only while building, when the game itself is hosted at a different address than the server |
+
 ## Checks
 
 ```bash
@@ -70,7 +102,7 @@ npm run build       # type check and production build
 npm run test:e2e    # browser tests; run the build first, needs Google Chrome
 ```
 
-## Deploy
+## Deploy without online games
 
 ```bash
 docker build -t zombie-survival-3d .
@@ -82,7 +114,9 @@ Then open http://localhost:8080. The `dist/` folder also works on any static hos
 ## Where things are
 
 - `src/config/gameConfig.ts`: speeds, weapons, pickups, perks, waves, obstacles, difficulty, and Arena levels and orbs
-- `src/sim/`: the game rules on a flat plane, with no 3D code
+- `src/config/maps.ts`: the two maps
+- `src/sim/`: the game rules on a flat plane, with no 3D code. `bots.ts` controls the computer rivals
+- `src/net/`, `server/`: online games
 - `src/view/`: everything drawn with Three.js
 - `src/ui/`, `index.html`, `src/style.css`: menus and HUD
 - `src/App.ts`: the main loop that connects them

@@ -1,4 +1,5 @@
-import { OBSTACLES, WORLD, type Obstacle } from "../config/gameConfig";
+import { OBSTACLES, type Obstacle } from "../config/gameConfig";
+import { MAPS, type GameMap } from "../config/maps";
 import type { Point } from "./geometry";
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -9,6 +10,11 @@ function contains(o: Obstacle, p: Point, margin: number): boolean {
 
 /** How far along the segment (0 to 1) it enters the obstacle grown by `margin`, or null. */
 export function segmentHitsObstacle(a: Point, b: Point, o: Obstacle, margin = 0): number | null {
+  // Most obstacles are nowhere near, so check that first.
+  const reachX = o.width / 2 + margin;
+  const reachY = o.height / 2 + margin;
+  if (Math.max(a.x, b.x) <= o.x - reachX || Math.min(a.x, b.x) >= o.x + reachX) return null;
+  if (Math.max(a.y, b.y) <= o.y - reachY || Math.min(a.y, b.y) >= o.y + reachY) return null;
   let enter = 0;
   let leave = 1;
   for (const [from, to, center, size] of [
@@ -86,8 +92,6 @@ export class Cover {
 }
 
 const CELL = 30;
-const COLUMNS = Math.ceil(WORLD.width / CELL);
-const ROWS = Math.ceil(WORLD.height / CELL);
 /** Walking this close to cover is possible but avoided. */
 const TIGHT_COST = 6;
 const STEPS = [
@@ -96,17 +100,25 @@ const STEPS = [
 ];
 
 /**
- * Walking distance to one target from every part of the map. All zombies share it, so
+ * Walking distance to the nearest target from every part of the map. All zombies share it, so
  * finding a path costs the same for 1 zombie as for 70.
  */
 export class FlowField {
-  private readonly solid = new Uint8Array(COLUMNS * ROWS);
-  private readonly tight = new Uint8Array(COLUMNS * ROWS);
-  private readonly cost = new Float64Array(COLUMNS * ROWS);
-  private target: Point = { x: 0, y: 0 };
-  private targetCell = -1;
+  private readonly columns: number;
+  private readonly rows: number;
+  private readonly solid: Uint8Array;
+  private readonly tight: Uint8Array;
+  private readonly cost: Float64Array;
+  /** Cells that hold a target. */
+  private targets = new Map<number, Point>();
 
-  constructor(private readonly cover: Cover, radius: number) {
+  constructor(private readonly cover: Cover, radius: number, private readonly map: GameMap = MAPS.endless) {
+    this.columns = Math.ceil((map.right - map.left) / CELL);
+    this.rows = Math.ceil((map.bottom - map.top) / CELL);
+    const cells = this.columns * this.rows;
+    this.solid = new Uint8Array(cells);
+    this.tight = new Uint8Array(cells);
+    this.cost = new Float64Array(cells);
     for (let cell = 0; cell < this.solid.length; cell++) {
       const center = this.center(cell);
       this.solid[cell] = Number(cover.overlaps(center, 8));
@@ -114,15 +126,15 @@ export class FlowField {
     }
   }
 
-  setTarget(target: Point): void {
-    this.target = target;
-    const cell = this.cellAt(target);
-    if (cell === this.targetCell) return;
-    this.targetCell = cell;
+  setTargets(targets: readonly Point[]): void {
+    const next = new Map(targets.map((target) => [this.cellAt(target), { x: target.x, y: target.y }]));
+    const isSame = next.size === this.targets.size && [...next.keys()].every((cell) => this.targets.has(cell));
+    this.targets = next;
+    if (isSame) return;
     this.cost.fill(Infinity);
-    this.cost[cell] = 0;
+    for (const cell of next.keys()) this.cost[cell] = 0;
     // Costs are small whole numbers, so a list per cost is a fast priority queue.
-    const queue: number[][] = [[cell]];
+    const queue: number[][] = [[...next.keys()]];
     for (let cost = 0; cost < queue.length; cost++) {
       for (const current of queue[cost] ?? []) {
         if (this.cost[current] !== cost) continue;
@@ -136,12 +148,12 @@ export class FlowField {
     }
   }
 
-  /** The point to walk towards now. Skips ahead along the path to avoid zigzags. */
-  next(from: Point, radius: number): Point {
-    if (this.cover.isClear(from, this.target, radius)) return this.target;
-    let waypoint = this.target;
+  /** The point to walk towards now, given the nearest target. Skips ahead along the path to avoid zigzags. */
+  next(from: Point, radius: number, target: Point): Point {
+    if (this.cover.isClear(from, target, radius)) return target;
+    let waypoint = target;
     let cell = this.cellAt(from);
-    for (let i = 0; i < 8 && cell !== this.targetCell; i++) {
+    for (let i = 0; i < 8 && !this.targets.has(cell); i++) {
       let best = -1;
       let bestCost = Infinity;
       this.forNeighbours(cell, (next, step) => {
@@ -150,7 +162,7 @@ export class FlowField {
         bestCost = this.cost[next] + step;
       });
       if (best < 0) break;
-      const point = best === this.targetCell ? this.target : this.center(best);
+      const point = this.targets.get(best) ?? this.center(best);
       if (i > 0 && !this.cover.isClear(from, point, radius)) break;
       waypoint = point;
       cell = best;
@@ -159,26 +171,30 @@ export class FlowField {
   }
 
   private forNeighbours(cell: number, visit: (next: number, cost: number) => void): void {
-    const column = cell % COLUMNS;
-    const row = Math.floor(cell / COLUMNS);
+    const { columns, rows } = this;
+    const column = cell % columns;
+    const row = Math.floor(cell / columns);
     for (const [dx, dy, cost] of STEPS) {
       const x = column + dx;
       const y = row + dy;
-      if (x < 0 || y < 0 || x >= COLUMNS || y >= ROWS) continue;
-      const next = y * COLUMNS + x;
-      if (this.solid[next] && next !== this.targetCell) continue;
+      if (x < 0 || y < 0 || x >= columns || y >= rows) continue;
+      const next = y * columns + x;
+      if (this.solid[next] && !this.targets.has(next)) continue;
       // Do not cut across the corner of an obstacle.
-      if (dx !== 0 && dy !== 0 && (this.solid[row * COLUMNS + x] || this.solid[y * COLUMNS + column])) continue;
+      if (dx !== 0 && dy !== 0 && (this.solid[row * columns + x] || this.solid[y * columns + column])) continue;
       visit(next, this.tight[next] ? cost * TIGHT_COST : cost);
     }
   }
 
   private cellAt({ x, y }: Point): number {
-    const column = clamp(Math.floor(x / CELL), 0, COLUMNS - 1);
-    return clamp(Math.floor(y / CELL), 0, ROWS - 1) * COLUMNS + column;
+    const column = clamp(Math.floor((x - this.map.left) / CELL), 0, this.columns - 1);
+    return clamp(Math.floor((y - this.map.top) / CELL), 0, this.rows - 1) * this.columns + column;
   }
 
   private center(cell: number): Point {
-    return { x: ((cell % COLUMNS) + 0.5) * CELL, y: (Math.floor(cell / COLUMNS) + 0.5) * CELL };
+    return {
+      x: this.map.left + ((cell % this.columns) + 0.5) * CELL,
+      y: this.map.top + (Math.floor(cell / this.columns) + 0.5) * CELL
+    };
   }
 }

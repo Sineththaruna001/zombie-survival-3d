@@ -61,6 +61,8 @@ export const STREET_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform vec2 size;
   uniform vec2 arena;
+  /** Distance between parallel roads. */
+  uniform vec2 roadGap;
   /** Center and half size of each car. */
   uniform vec4 cars[CARS];
   ${NOISE}
@@ -108,7 +110,10 @@ export const STREET_FRAGMENT = /* glsl */ `
 
   void main() {
     vec2 p = (vUv - 0.5) * size;
-    vec2 a = abs(p);
+    // Every block has a crossroads in its middle.
+    vec2 block = floor(p / roadGap + 0.5);
+    vec2 c = p - block * roadGap;
+    vec2 a = abs(c);
     float broad = fbm(p * 0.21 + 3.0);
     float medium = fbm(p * 0.9 + 41.0);
     float fine = fbm(p * 5.0);
@@ -119,8 +124,8 @@ export const STREET_FRAGMENT = /* glsl */ `
     vec2 q = a - ROAD_HALF;
     float curb = (q.x < 1.5 && q.y < 1.5) ? 1.5 - length(1.5 - q) : min(q.x, q.y);
     bool northSouth = a.x < a.y;
-    float along = northSouth ? p.y : p.x;
-    float across = northSouth ? p.x : p.y;
+    float along = northSouth ? c.y : c.x;
+    float across = northSouth ? c.x : c.y;
     float far = abs(along);
 
     // ---- Asphalt
@@ -131,7 +136,7 @@ export const STREET_FRAGMENT = /* glsl */ `
     // Repaired squares with a tar edge.
     float slot = floor(along / 4.5);
     float side = across > 0.0 ? 1.0 : 0.0;
-    vec2 pick = hash2(vec2(slot * 2.0 + side, northSouth ? 5.0 : 71.0));
+    vec2 pick = hash2(vec2(slot * 2.0 + side, northSouth ? 5.0 : 71.0) + block * 91.0);
     if (pick.x < 0.3 && far > 7.5) {
       vec2 middle = vec2(side > 0.5 ? 1.35 : -1.35, (slot + 0.5) * 4.5 + (pick.y - 0.5));
       float d = box(vec2(across, along) - middle, vec2(0.75 + 0.4 * pick.y, 0.7 + 1.0 * pick.y)) + (noise(p * 6.0) - 0.5) * 0.05;
@@ -228,7 +233,7 @@ export const STREET_FRAGMENT = /* glsl */ `
     vec3 verge = mix(grass, soil, bareness);
 
     // ---- Together
-    bool outside = a.x > arena.x || a.y > arena.y;
+    bool outside = abs(p.x) > arena.x || abs(p.y) > arena.y;
     float edge = curb + (fine - 0.5) * 0.35 + (medium - 0.5) * 0.3;
     float paved = 1.0 - smoothstep(1.7, 1.78, edge);
     if (outside) paved = 1.0;

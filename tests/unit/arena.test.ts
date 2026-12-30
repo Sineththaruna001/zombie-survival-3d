@@ -46,7 +46,7 @@ describe("levels", () => {
     const events = feed(sim, 1000);
     const { player } = sim;
     const top = growthAt(ARENA.maxLevel);
-    expect(events).toContainEqual({ type: "levelUp", level: ARENA.maxLevel });
+    expect(events).toContainEqual({ type: "levelUp", level: ARENA.maxLevel, by: sim.player.id });
     expect(player.radius).toBeCloseTo(PLAYER.radius * top.size);
     expect(player.maxHealth).toBe(PLAYER.maxHealth + top.extraHealth);
     expect(player.health).toBe(player.maxHealth);

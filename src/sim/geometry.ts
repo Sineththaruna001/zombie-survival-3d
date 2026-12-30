@@ -1,4 +1,5 @@
-import { SPAWN, WORLD } from "../config/gameConfig";
+import { SPAWN } from "../config/gameConfig";
+import { MAPS, type GameMap } from "../config/maps";
 
 export interface Point {
   x: number;
@@ -33,7 +34,8 @@ export function findSpawnPosition(
   player: Point,
   isVisible: (x: number, y: number) => boolean,
   random: () => number = Math.random,
-  isBlocked: (point: Point) => boolean = () => false
+  isBlocked: (point: Point) => boolean = () => false,
+  { left, top, right, bottom }: Pick<GameMap, "left" | "top" | "right" | "bottom"> = MAPS.endless
 ): Point | null {
   const inset = 30;
   let fallback: Point | null = null;
@@ -44,7 +46,7 @@ export function findSpawnPosition(
     for (let distance: number = SPAWN.minDistance; distance <= SPAWN.maxDistance; distance += 40) {
       const x = player.x + Math.cos(angle) * distance;
       const y = player.y + Math.sin(angle) * distance;
-      if (x < inset || y < inset || x > WORLD.width - inset || y > WORLD.height - inset) break;
+      if (x < left + inset || y < top + inset || x > right - inset || y > bottom - inset) break;
       if (isBlocked({ x, y })) continue;
       if (!isVisible(x, y)) return { x, y };
       // Only used if the screen shows everything within reach.

@@ -342,9 +342,27 @@ test("the music setting is remembered", async ({ page }) => {
   await expect(page.locator("#music")).toHaveText("Music: on");
 });
 
+/** Opens a mode, types a name and starts. */
+async function enterMode(page: Page, mode: "Arena" | "Online", name: string) {
+  await page.locator("#modes").getByRole("button", { name: new RegExp(`^${mode}`) }).click();
+  await page.getByLabel("Your name").fill(name);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#hud")).toBeVisible();
+}
+
+/** Starts Arena without rivals or zombies, unless a test wants them. */
+async function startArena(page: Page, withRivals = false) {
+  await enterMode(page, "Arena", "Mona 4");
+  await page.evaluate((withRivals) => {
+    const { sim } = (window as any).__app;
+    sim.untilSpawnMs = Infinity;
+    sim.zombies = [];
+    if (!withRivals) sim.survivors = [sim.player];
+  }, withRivals);
+}
+
 test("in Arena the player collects orbs, grows, and pays for dashes", async ({ page }) => {
-  await page.getByRole("button", { name: "Arena" }).click();
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await startArena(page);
   await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
   await expect(page.locator("#dash-text")).toHaveText("Dash costs 3 orbs");
   const look = () =>
@@ -355,7 +373,6 @@ test("in Arena the player collects orbs, grows, and pays for dashes", async ({ p
   const before = await look();
   await page.evaluate(() => {
     const { sim } = (window as any).__app;
-    sim.untilSpawnMs = Infinity;
     for (let i = 0; i < 24; i++) sim.addOrb(sim.player.x + 60, sim.player.y, 5);
   });
   await expect(page.locator("#toast")).toHaveText("Level 6");
@@ -373,12 +390,10 @@ test("in Arena the player collects orbs, grows, and pays for dashes", async ({ p
   await expect.poll(async () => (await look()).orbs).toBeLessThan(120);
 });
 
-test("Arena keeps its own high score, and a new run starts small", async ({ page }) => {
-  await page.getByRole("button", { name: "Arena" }).click();
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+test("Arena keeps its own high score, and a new life starts small", async ({ page }) => {
+  await startArena(page);
   await page.evaluate(() => {
     const { sim } = (window as any).__app;
-    sim.untilSpawnMs = Infinity;
     sim.addOrb(sim.player.x, sim.player.y, 100);
     sim.score.addKill(70);
   });
@@ -393,7 +408,132 @@ test("Arena keeps its own high score, and a new run starts small", async ({ page
   await page.getByRole("button", { name: "Main menu" }).click();
   await expect(page.locator("#menu-best")).toHaveText("High scores: Endless 0 | Arena 70");
   await page.getByRole("button", { name: "Endless" }).click();
+  await expect(page.locator("#player-name")).toBeHidden();
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.locator("#growth")).toBeHidden();
+  await expect(page.locator("#board")).toBeHidden();
   await expect(page.locator("#dash-text")).toHaveText("Dash ready");
+});
+
+test("Arena has rivals on a leaderboard, and dying restarts in the same game", async ({ page }) => {
+  await startArena(page, true);
+  const rows = page.locator("#board li");
+  await expect(rows).toHaveCount(9);
+  await expect(page.locator("#board .me")).toContainText("Mona 4");
+  await expect(page.locator("#board .bot").filter({ hasText: "bot" })).toHaveCount(8);
+  await expect(page.locator("#map")).toBeVisible();
+  const rival = await page.evaluate(() => {
+    const { sim } = (window as any).__app;
+    const [, killer] = sim.survivors;
+    sim.player.orbs = 40;
+    sim.hurt(sim.player, 9999, 0, killer.id);
+    return killer.name as string;
+  });
+  await expect(page.locator("#over-title")).toHaveText(`${rival} got you`);
+  await expect(page.locator("#news")).toContainText(`${rival} defeated Mona 4`);
+  const elapsed = () => page.evaluate(() => (window as any).__app.sim.survivors[2].score.elapsedMs as number);
+  const before = await elapsed();
+  await expect.poll(elapsed).not.toBe(before);
+  await expect(page.getByRole("button", { name: "Play again" })).toBeFocused();
+  // The new place is random, so it could be next to orbs that someone left.
+  await page.evaluate(() => {
+    const { sim } = (window as any).__app;
+    sim.orbs = [];
+    sim.addOrb = () => {};
+  });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#over")).toBeHidden();
+  await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
+  await expect(rows).toHaveCount(9);
+});
+
+test("levels in Arena bring upgrades that do not stop the fight", async ({ page }) => {
+  await startArena(page);
+  await page.evaluate(() => {
+    const { sim } = (window as any).__app;
+    sim.addOrb(sim.player.x, sim.player.y, 25);
+  });
+  const cards = page.locator("#upgrades button");
+  await expect(cards).toHaveCount(3);
+  expect((await state(page)).state).toBe("playing");
+  const ranks = () =>
+    page.evaluate(() => Object.values<number>((window as any).__app.sim.perks).reduce((sum, rank) => sum + rank, 0));
+  await page.keyboard.press("e");
+  expect(await ranks()).toBe(1);
+  // Level 3 was reached at once, so there is a second choice.
+  await cards.first().click();
+  expect(await ranks()).toBe(2);
+  await expect(page.locator("#upgrades")).toBeHidden();
+});
+
+test("a typed name is not taken as commands, and is remembered", async ({ page }) => {
+  await page.locator("#modes").getByRole("button", { name: /^Arena/ }).click();
+  await page.getByLabel("Your name").click();
+  await page.keyboard.type("Nina 2 dam");
+  await expect(page.locator("#character-list [aria-pressed=true]")).toContainText("Alan");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#board .me")).toContainText("Nina 2 dam");
+  await page.reload();
+  await expect(page.locator("#sound")).toHaveText("Sound: on");
+  await page.locator("#modes").getByRole("button", { name: /^Arena/ }).click();
+  await expect(page.getByLabel("Your name")).toHaveValue("Nina 2 dam");
+});
+
+test("two people meet in an online game", async ({ page, browser }) => {
+  const other = await (await browser.newContext()).newPage();
+  await other.goto("/?debug");
+  await expect(other.locator("#menu")).toBeVisible({ timeout: 15_000 });
+  await enterMode(page, "Online", "Ann");
+  await enterMode(other, "Online", "Ben");
+  await expect(page.locator("#board")).toContainText("Ben");
+  await expect(other.locator("#board")).toContainText("Ann");
+
+  // Walk whichever way is free, and check that the other page sees the same place.
+  const place = (on: Page) =>
+    on.evaluate(() => {
+      const ann = (window as any).__app.sim.survivors.find(({ name }: any) => name === "Ann");
+      return { x: ann.x as number, y: ann.y as number };
+    });
+  const start = await place(page);
+  for (const key of ["d", "s"]) {
+    await page.keyboard.down(key);
+    await page.waitForTimeout(400);
+    await page.keyboard.up(key);
+  }
+  const moved = await place(page);
+  expect(Math.hypot(moved.x - start.x, moved.y - start.y)).toBeGreaterThan(60);
+  await expect.poll(async () => {
+    const [here, there] = [await place(page), await place(other)];
+    return Math.hypot(here.x - there.x, here.y - there.y);
+  }).toBeLessThan(12);
+
+  await page.mouse.move(900, 300);
+  await page.mouse.down();
+  await expect.poll(async () => (await state(page)).ammo).toBeLessThan(24);
+  await page.mouse.up();
+  await page.keyboard.press("2");
+  await expect.poll(() => other.evaluate(() =>
+    (window as any).__app.sim.survivors.find(({ name }: any) => name === "Ann").weapon)).toBe("shotgun");
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#pause-note")).toBeVisible();
+  await page.getByRole("button", { name: "Main menu" }).click();
+  await expect(other.locator("#board")).not.toContainText("Ann");
+  await other.context().close();
+});
+
+test("a missing game server is explained", async ({ page }) => {
+  await page.evaluate(() => {
+    const Real = window.WebSocket;
+    // Nothing listens on this port.
+    (window as any).WebSocket = class extends Real { constructor() { super("ws://localhost:9"); } };
+  });
+  await page.locator("#modes").getByRole("button", { name: /^Online/ }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator("#connection-text")).toHaveText("The online game is not available right now.");
+  await page.getByRole("button", { name: "Main menu" }).click();
+  await expect(page.locator("#menu")).toBeVisible();
+  // The browser itself reports the failed connection.
+  const list = errors.get(page)!;
+  errors.set(page, list.filter((text) => !text.includes("WebSocket")));
 });

@@ -40,6 +40,7 @@
       <div class="corner right">
         <div id="score"></div>
         <div id="best"></div>
+        <ol id="board" hidden></ol>
         <div id="combo" hidden>
           <div id="combo-count"></div>
           <div class="combo-track"><div id="combo-bar"></div></div>
@@ -51,16 +52,20 @@
         <div class="boss-track"><div id="boss-bar"></div></div>
       </div>
       <div id="toast" role="status"></div>
+      <div id="news"></div>
+      <div id="upgrades" hidden></div>
+      <canvas id="map" hidden></canvas>
       <div id="weapons"></div>
     </div>
 
     <main id="menu" class="screen" hidden>
       <h1>Zombie Survival</h1>
       <p class="subtitle">Last Stand</p>
-      <p>The city has fallen. Fight off each wave, and use the wrecks for cover.</p>
+      <p>The city has fallen. Fight the horde, and use the wrecks for cover.</p>
       <div id="modes" class="row">
         <button data-action="mode" data-value="endless"><span>Endless</span><span>Survive wave after wave</span></button>
-        <button data-action="mode" data-value="arena"><span>Arena</span><span>Collect orbs and grow</span></button>
+        <button data-action="mode" data-value="arena"><span>Arena</span><span>Fight rivals for orbs and grow</span></button>
+        <button data-action="mode" data-value="online"><span>Online</span><span>Arena with other people</span></button>
       </div>
       <p id="menu-best" class="record"></p>
       <dl>
@@ -71,6 +76,7 @@
         <dt>Space</dt><dd>Jump</dd>
         <dt>Shift</dt><dd>Dash</dd>
         <dt>R</dt><dd>Reload</dd>
+        <dt>Q / E / F</dt><dd>Choose an upgrade in Arena</dd>
         <dt>P / Esc</dt><dd>Pause</dd>
         <dt>M / N</dt><dd>Sound / music</dd>
       </dl>
@@ -83,6 +89,9 @@
     <section id="characters" class="screen" hidden>
       <h2>Choose your character</h2>
       <div class="bottom">
+        <label id="name-row" hidden>Your name
+          <input id="player-name" type="text" maxlength="14" placeholder="Survivor" autocomplete="off" spellcheck="false" />
+        </label>
         <div id="character-list" role="group" aria-label="Characters"></div>
         <div class="row">
           <button class="quiet" data-action="menu">Back</button>
@@ -91,8 +100,14 @@
       </div>
     </section>
 
+    <section id="connection" class="screen" hidden>
+      <p id="connection-text" class="big" role="status"></p>
+      <button id="connection-button" data-action="menu"></button>
+    </section>
+
     <section id="pause" class="screen" hidden>
       <h2>Paused</h2>
+      <p id="pause-note" class="record">The online game goes on without you!</p>
       <button data-action="resume">Resume</button>
       <button class="quiet" data-action="menu">Main menu</button>
     </section>
@@ -104,7 +119,7 @@
     </section>
 
     <section id="over" class="screen" hidden>
-      <h2 class="danger">You died</h2>
+      <h2 id="over-title" class="danger">You died</h2>
       <p id="over-score" class="big"></p>
       <p id="over-stats"></p>
       <p id="over-best"></p>

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CHARACTER_ORDER, JUMP, type CharacterId, type WeaponId } from "../config/gameConfig";
-import { jumpHeight, type PlayerState } from "../sim/Simulation";
+import { jumpHeight } from "../sim/Simulation";
+import type { Survivor } from "../sim/Survivor";
 import { CharacterModel } from "./CharacterModel";
 import type { Models } from "./models";
 import { SHOT_COLORS } from "./ShotsView";
@@ -8,6 +9,8 @@ import { GUN_HEIGHT, toX, toZ } from "./space";
 
 const FLASH_MS = 70;
 const HURT_MS = 320;
+/** A dead rival lies this long before disappearing. */
+const CORPSE_MS = 2600;
 /** The middle of each muzzle, in metres from the grip (up, forward). */
 const MUZZLES: Record<WeaponId, [number, number]> = {
   pistol: [0.21, 0.48],
@@ -16,7 +19,7 @@ const MUZZLES: Record<WeaponId, [number, number]> = {
   rifle: [-0.02, 1.03]
 };
 
-/** The player's character, their gun and flashlight. */
+/** One survivor and their gun. The one at this screen also has a flashlight. */
 export class PlayerView {
   readonly group = new THREE.Group();
   private readonly body = new THREE.Group();
@@ -27,15 +30,18 @@ export class PlayerView {
   private readonly muzzle = new THREE.Object3D();
   private flashMs = 0;
   private hurtMs = 0;
+  private deadMs = 0;
   private readonly hurtAxis = new THREE.Vector3();
   private size = 1;
   private lastX = 0;
   private lastY = 0;
 
-  constructor({ characters, guns }: Models) {
-    this.characters = new Map(CHARACTER_ORDER.map((id) => [id, new CharacterModel(characters[id])]));
+  /** `ids` are the characters this survivor can turn into. */
+  constructor({ characters, guns: originals }: Models, ids: readonly CharacterId[] = CHARACTER_ORDER, private readonly isLit = true) {
+    const guns = originals.clone();
+    this.characters = new Map(ids.map((id) => [id, new CharacterModel(characters[id])]));
     for (const { model } of this.characters.values()) this.body.add(model);
-    this.character = this.characters.get(CHARACTER_ORDER[0])!;
+    this.character = this.characters.get(ids[0])!;
 
     for (const id of Object.keys(MUZZLES) as WeaponId[]) {
       const gun = guns.getObjectByName(id);
@@ -49,16 +55,20 @@ export class PlayerView {
       this.guns.set(id, gun);
     }
 
+    this.group.add(this.body);
+    this.setCharacter(ids[0]);
+    this.setWeapon("pistol");
+    if (!isLit) return;
     this.muzzleLight.position.set(1.4, GUN_HEIGHT + 0.4, 0);
 
     const flashlight = new THREE.SpotLight(0xfff1cf, 140, 22, 0.42, 0.6, 1.6);
     flashlight.position.set(0.5, 1.6, 0);
     flashlight.target.position.set(8, 0.4, 0);
     this.body.add(this.muzzleLight, flashlight, flashlight.target);
+  }
 
-    this.group.add(this.body);
-    this.setCharacter(CHARACTER_ORDER[0]);
-    this.setWeapon("pistol");
+  dispose(): void {
+    for (const character of this.characters.values()) character.dispose();
   }
 
   /** Hands the guns over to another character. */
@@ -114,7 +124,7 @@ export class PlayerView {
   }
 
   /** Unarmed players stand relaxed, without a gun. */
-  update(player: PlayerState, isOver: boolean, deltaMs: number, isArmed = true): void {
+  update(player: Survivor, isOver: boolean, deltaMs: number, isArmed = true): void {
     this.group.position.set(toX(player.x), 0, toZ(player.y));
     this.body.rotation.y = -player.angle;
     this.size += (player.size - this.size) * (1 - Math.exp(-deltaMs / 180));
@@ -130,6 +140,8 @@ export class PlayerView {
     this.lastX = player.x;
     this.lastY = player.y;
     const { character } = this;
+    this.deadMs = isOver ? this.deadMs + deltaMs : 0;
+    if (!this.group.visible) return;
     character.grip.visible = isArmed;
     if (!isArmed) character.play("Idle");
     else if (isOver) character.play("Death");
@@ -148,6 +160,7 @@ export class PlayerView {
 
     // Blink while briefly immune, after the flinch has been seen. The lights must stay on: when their number
     // changes, every material is rebuilt and the game stutters.
-    character.model.visible = isOver || pain > 0 || Math.floor(player.invulnerableMs / 80) % 2 === 0;
+    if (!this.isLit && this.deadMs > CORPSE_MS) character.model.visible = false;
+    else character.model.visible = isOver || pain > 0 || Math.floor(player.invulnerableMs / 80) % 2 === 0;
   }
 }

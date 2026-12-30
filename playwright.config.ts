@@ -13,7 +13,9 @@ export default defineConfig({
     channel: (process.env.PW_CHANNEL ?? "chrome") || undefined
   },
   webServer: {
-    command: "npm run preview -- --port 4174 --strictPort",
+    // The real server, so online games can be tested too.
+    command: "npm start",
+    env: { PORT: "4174", MAX_PER_ADDRESS: "50" },
     url: "http://localhost:4174",
     reuseExistingServer: false
   }

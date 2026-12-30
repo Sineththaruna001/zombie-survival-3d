@@ -1,11 +1,13 @@
 import * as THREE from "three";
-import { CHARACTER_ORDER, OBSTACLES, type CharacterId } from "../config/gameConfig";
+import { CHARACTER_ORDER, type CharacterId, type GameMode } from "../config/gameConfig";
+import { MAPS } from "../config/maps";
 import type { GameEvent, Simulation } from "../sim/Simulation";
 import type { Point } from "../sim/geometry";
-import { createCity, createObstacles, LAMP_BULBS } from "./city";
+import type { Survivor } from "../sim/Survivor";
+import { createCity, createObstacles, lampBulbs } from "./city";
 import { addReflections } from "./cars";
 import { CHARACTER_HEIGHT } from "./CharacterModel";
-import { DamageNumbers } from "./DamageNumbers";
+import { DamageNumbers, type Label } from "./DamageNumbers";
 import { EffectsView } from "./EffectsView";
 import { GroundView } from "./GroundView";
 import { HordeView } from "./HordeView";
@@ -13,6 +15,7 @@ import type { Models } from "./models";
 import { OrbsView } from "./OrbsView";
 import { PickupsView } from "./PickupsView";
 import { PlayerView } from "./PlayerView";
+import { RivalsView } from "./RivalsView";
 import { ShotsView } from "./ShotsView";
 import { ThreatsView } from "./ThreatsView";
 import { fromX, fromZ, GUN_HEIGHT, toX, toZ } from "./space";
@@ -31,14 +34,24 @@ const PORTRAIT = { width: 260, height: 300 };
 /** Where the camera looks from: above the run, around the menu, or at the chosen character. */
 export type Shot = "run" | "menu" | "character";
 
+/** The scenery of one map. */
+interface Stage {
+  group: THREE.Group;
+  ground: GroundView;
+}
+
 /** Owns everything drawn in 3D. Reads the simulation but never changes it. */
 export class GameView {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(45, 1, 1, 140);
   private readonly sun = new THREE.DirectionalLight(0xcfdcff, 2.5);
-  private readonly ground: GroundView;
+  private readonly stages = new Map<GameMode, Stage>();
+  private stage: Stage;
   private readonly player: PlayerView;
+  private readonly rivals: RivalsView;
+  /** The id of the survivor at this screen. */
+  private me = 0;
   private readonly horde: HordeView;
   private readonly numbers: DamageNumbers;
   private readonly effects = new EffectsView();
@@ -59,7 +72,7 @@ export class GameView {
   private shake = 0;
   private menuTime = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, numbersCanvas: HTMLCanvasElement, models: Models) {
+  constructor(private readonly canvas: HTMLCanvasElement, numbersCanvas: HTMLCanvasElement, private readonly models: Models) {
     this.horde = new HordeView(models);
     this.numbers = new DamageNumbers(numbersCanvas);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -68,6 +81,7 @@ export class GameView {
       models.cars, models.guns, ...Object.values(models.characters).map(({ scene }) => scene)
     ]);
     this.player = new PlayerView(models);
+    this.rivals = new RivalsView(models);
 
     this.scene.background = new THREE.Color(NIGHT);
     this.scene.fog = this.fog;
@@ -80,11 +94,10 @@ export class GameView {
     this.setZoom(1);
     this.scene.add(this.sun, this.sun.target);
 
-    this.ground = new GroundView(this.renderer, OBSTACLES, LAMP_BULBS);
-    this.scene.add(this.ground.group);
-    this.scene.add(createCity(models), this.player.group, this.horde.group, this.effects.group, this.pickups.group);
+    this.stage = this.build("endless");
+    this.scene.add(this.player.group, this.rivals.group, this.horde.group, this.effects.group, this.pickups.group);
     this.scene.add(this.shots.group, this.orbs.group);
-    this.scene.add(this.threats.group, createObstacles(OBSTACLES, models));
+    this.scene.add(this.threats.group);
     this.resize();
     this.player.showAll();
     // Starts preparing all materials at once. Drawing alone would prepare them one after another.
@@ -93,10 +106,35 @@ export class GameView {
     window.addEventListener("resize", () => this.resize());
   }
 
+  private build(mode: GameMode): Stage {
+    const map = MAPS[mode];
+    const ground = new GroundView(this.renderer, map, lampBulbs(map));
+    const group = new THREE.Group();
+    group.add(ground.group, createCity(this.models, map), createObstacles(map.obstacles, this.models));
+    const stage = { group, ground };
+    this.stages.set(mode, stage);
+    this.scene.add(group);
+    return stage;
+  }
+
+  /** Shows the map of this mode. The Arena map is only made once it is needed, which takes a moment. */
+  private setStage(mode: GameMode): void {
+    this.stage = this.stages.get(mode) ?? this.build(mode);
+    for (const { group } of this.stages.values()) group.visible = group === this.stage.group;
+  }
+
+  /** Jumps the camera to the player, for example after a new start somewhere else. */
+  follow({ player }: Simulation): void {
+    this.player.reset();
+    this.focus.set(toX(player.x), 0, toZ(player.y));
+  }
+
   /** Clears leftovers of the previous run and jumps the camera to the player. */
   reset(sim: Simulation): void {
+    this.setStage(sim.mode);
+    this.rivals.clear();
+    this.me = sim.player.id;
     this.horde.clear();
-    this.player.reset();
     this.effects.clear();
     this.shots.clear();
     this.numbers.clear();
@@ -105,7 +143,7 @@ export class GameView {
     this.orbs.clear();
     this.setZoom(1);
     this.shake = 0;
-    this.focus.set(toX(sim.player.x), 0, toZ(sim.player.y));
+    this.follow(sim);
     this.placeCamera();
   }
 
@@ -136,25 +174,37 @@ export class GameView {
   handle(event: GameEvent): void {
     switch (event.type) {
       case "shoot":
-        this.player.setWeapon(event.weapon);
-        this.shots.fire(event.weapon, this.player.shoot(), this.player.angle);
+        {
+          const shooter = event.by === this.me ? this.player : this.rivals.get(event.by);
+          shooter?.setWeapon(event.weapon);
+          if (shooter) this.shots.fire(event.weapon, shooter.shoot(), shooter.angle, event.by);
+        }
         break;
       case "hit":
         this.effects.bleed(event.x, event.y, 4);
         if (event.weapon) this.shots.impact(event.weapon, event.x, event.y);
-        this.numbers.add(event.zombie.id, event.zombie, event.damage, false);
+        if (event.by === this.me) this.numbers.add(event.zombie.id, event.zombie, event.damage, false);
         break;
       case "kill":
         this.horde.addCorpse(event.zombie);
-        if (event.damage > 0) this.numbers.add(event.zombie.id, event.zombie, event.damage, true);
+        if (event.damage > 0 && event.by === this.me) this.numbers.add(event.zombie.id, event.zombie, event.damage, true);
         this.effects.bleed(event.zombie.x, event.zombie.y, 16);
         this.effects.stain(event.zombie.x, event.zombie.y);
         if (event.weapon) this.shots.impact(event.weapon, event.zombie.x, event.zombie.y);
         break;
       case "hurt":
+        if (event.by !== this.me) {
+          this.rivals.get(event.by)?.hurt(event.angle);
+          this.effects.bleed(event.x, event.y, 4);
+          break;
+        }
         this.player.hurt(event.angle);
         this.effects.bleed(event.x, event.y, 10);
-        if (!this.calm.matches) this.shake = 1;
+        if (!this.calm.matches) this.shake = Math.max(this.shake, Math.min(1, event.damage / 8));
+        break;
+      case "died":
+        this.effects.bleed(event.x, event.y, 24);
+        this.effects.stain(event.x, event.y);
         break;
       case "land":
         this.effects.kickUpDust(event.x, event.y, 9);
@@ -169,18 +219,21 @@ export class GameView {
         if (!this.calm.matches) this.shake = Math.max(this.shake, 0.8);
         break;
       case "levelUp":
-        this.orbs.celebrate();
+        if (event.by === this.me) this.orbs.celebrate();
         break;
       case "pickup":
-        if (event.kind === "nuke" && !this.calm.matches) this.shake = 2.5;
+        if (event.kind === "nuke" && event.by === this.me && !this.calm.matches) this.shake = 2.5;
         break;
     }
   }
 
   render(sim: Simulation, deltaMs: number, shot: Shot): void {
     const { player } = sim;
+    this.me = player.id;
     this.player.setWeapon(sim.weapon);
-    this.player.update(player, sim.isOver, deltaMs, shot !== "character");
+    this.player.update(player, !player.isAlive, deltaMs, shot !== "character");
+    const rivals = shot === "run" ? sim.survivors.filter((survivor) => survivor !== player) : [];
+    this.rivals.update(rivals, this.focus, deltaMs);
     if (player.dashMs > 0 && deltaMs > 0) this.effects.kickUpDust(player.x, player.y);
     this.pickups.update(sim.pickups, deltaMs);
     this.threats.update(sim.spits, sim.zombies, deltaMs);
@@ -200,10 +253,21 @@ export class GameView {
 
     this.shots.update(sim.bullets, this.camera, deltaMs);
     this.orbs.update(sim.orbs, player, this.camera, deltaMs);
-    this.ground.update(deltaMs, this.focus, this.calm.matches);
+    this.stage.ground.update(deltaMs, this.focus, this.calm.matches);
     this.placeSun();
     this.renderer.render(this.scene, this.camera);
-    this.numbers.update(deltaMs, this.toScreen, this.calm.matches);
+    this.numbers.update(deltaMs, this.toScreen, this.calm.matches, this.labels(rivals, sim));
+  }
+
+  /** Names over the rivals on screen. */
+  private labels(rivals: readonly Survivor[], sim: Simulation): Label[] {
+    const [leader] = rivals.length > 0 ? sim.ranking : [];
+    return rivals
+      .filter((rival) => rival.isAlive && this.isVisible(rival.x, rival.y))
+      .map((rival) => ({
+        x: rival.x, y: rival.y, height: CHARACTER_HEIGHT * rival.size + 0.35, text: rival.name,
+        health: rival.health / rival.maxHealth, isLeader: rival === leader
+      }));
   }
 
   /** The simulation point under a screen position, measured at gun height. */

@@ -1,16 +1,20 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { UNITS_PER_METRE, type Obstacle } from "../config/gameConfig";
+import { UNITS_PER_METRE } from "../config/gameConfig";
+import type { GameMap } from "../config/maps";
 import {
   DETAIL_FRAGMENT, FULLSCREEN_VERTEX, GROUND_COLOR, GROUND_WATER, MIST_FRAGMENT, MIST_VERTEX, STREET_FRAGMENT
 } from "./groundShaders";
 import { createGlow } from "./glow";
-import { toX, toZ, WORLD_DEPTH, WORLD_WIDTH } from "./space";
+import { toX, toZ } from "./space";
 
 const ROAD_HALF = 2.75;
-/** The painted area in metres. Beyond it the picture is mirrored, far away in the fog. */
-const STREET = new THREE.Vector2(102.4, 76.8);
-const TUFTS = 2600;
+/** The painted area reaches this much further than the map. Beyond it the picture is mirrored, far away in the fog. */
+const MARGIN = 1.365;
+/** Per square metre. */
+const TUFTS = 0.62;
+const STONES = 0.057;
+const MAX_TUFTS = 5200;
 
 /** The street, the grass, the light of the street lamps and the mist. Nothing here affects the rules. */
 export class GroundView {
@@ -19,16 +23,23 @@ export class GroundView {
   private readonly detail: THREE.WebGLRenderTarget;
   private readonly drift = { value: new THREE.Vector2() };
   private readonly mist: THREE.ShaderMaterial;
+  /** Size of the map, and of the painted area, in metres. */
+  private readonly width: number;
+  private readonly depth: number;
+  private readonly painted: THREE.Vector2;
 
   /** `lamps` are the places of the bulbs of the street lamps. */
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
-    private readonly obstacles: readonly Obstacle[],
+    private readonly map: GameMap,
     lamps: readonly THREE.Vector3[]
   ) {
+    this.width = (map.right - map.left) / UNITS_PER_METRE;
+    this.depth = (map.bottom - map.top) / UNITS_PER_METRE;
+    this.painted = new THREE.Vector2(this.width * MARGIN, this.depth * MARGIN);
     const { maxTextureSize } = renderer.capabilities;
     const width = Math.min(4096, maxTextureSize);
-    this.street = paintTarget(width, Math.round((width * STREET.y) / STREET.x), THREE.MirroredRepeatWrapping);
+    this.street = paintTarget(width, Math.round((width * this.depth) / this.width), THREE.MirroredRepeatWrapping);
     this.detail = paintTarget(1024, 1024, THREE.RepeatWrapping);
     this.paint();
     // The browser forgets painted textures when the graphics driver restarts.
@@ -43,7 +54,7 @@ export class GroundView {
       transparent: true,
       depthWrite: false
     });
-    const mist = new THREE.Mesh(new THREE.PlaneGeometry(110, 90).rotateX(-Math.PI / 2), this.mist);
+    const mist = new THREE.Mesh(new THREE.PlaneGeometry(this.width + 35, this.depth + 34).rotateX(-Math.PI / 2), this.mist);
     mist.position.y = 0.4;
     // Drawn after the marks on the ground.
     mist.renderOrder = 1;
@@ -67,7 +78,7 @@ export class GroundView {
       Object.assign(shader.uniforms, {
         streetMap: { value: this.street.texture },
         detailMap: { value: this.detail.texture },
-        streetSize: { value: STREET },
+        streetSize: { value: this.painted },
         lamps: { value: lamps },
         drift: this.drift
       });
@@ -90,12 +101,13 @@ export class GroundView {
 
   /** Runs the slow painting shaders once and keeps the result. */
   private paint(): void {
-    const cars = this.obstacles.filter((o) => o.kind === "car").map((o) =>
+    const cars = this.map.obstacles.filter((o) => o.kind === "car").map((o) =>
       new THREE.Vector4(toX(o.x), toZ(o.y), o.width / 2 / UNITS_PER_METRE, o.height / 2 / UNITS_PER_METRE));
     this.run(this.detail, DETAIL_FRAGMENT, {}, {});
     this.run(this.street, STREET_FRAGMENT, { CARS: cars.length, ROAD_HALF }, {
-      size: { value: STREET },
-      arena: { value: new THREE.Vector2(WORLD_WIDTH / 2 + 0.4, WORLD_DEPTH / 2 + 0.4) },
+      size: { value: this.painted },
+      arena: { value: new THREE.Vector2(this.width / 2 + 0.4, this.depth / 2 + 0.4) },
+      roadGap: { value: new THREE.Vector2(this.map.roadGapX, this.map.roadGapY).divideScalar(UNITS_PER_METRE) },
       cars: { value: cars }
     });
   }
@@ -122,6 +134,9 @@ export class GroundView {
 
   private createTufts(): THREE.InstancedMesh {
     const random = seeded(11);
+    const most = Math.min(MAX_TUFTS, Math.round(this.width * this.depth * TUFTS));
+    const gapX = this.map.roadGapX / UNITS_PER_METRE;
+    const gapZ = this.map.roadGapY / UNITS_PER_METRE;
     const blades: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 7; i++) {
       const height = 0.6 + random() * 0.4;
@@ -140,20 +155,20 @@ export class GroundView {
     material.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;");
     };
-    const mesh = new THREE.InstancedMesh(mergeGeometries(blades), material, TUFTS);
+    const mesh = new THREE.InstancedMesh(mergeGeometries(blades), material, most);
     mesh.receiveShadow = true;
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
     const [green, dry] = [new THREE.Color(0x3f5a2c), new THREE.Color(0x857a45)];
     let count = 0;
-    for (let i = 0; i < TUFTS * 6 && count < TUFTS; i++) {
-      const x = (random() - 0.5) * WORLD_WIDTH;
-      const z = (random() - 0.5) * WORLD_DEPTH;
-      const fromRoad = Math.min(Math.abs(x), Math.abs(z)) - ROAD_HALF;
+    for (let i = 0; i < most * 6 && count < most; i++) {
+      const x = (random() - 0.5) * this.width;
+      const z = (random() - 0.5) * this.depth;
+      const fromRoad = Math.min(Math.abs(x - Math.round(x / gapX) * gapX), Math.abs(z - Math.round(z / gapZ) * gapZ)) - ROAD_HALF;
       // They grow in groups. A few survive on the pavement and in the road.
       const group = Math.sin(x * 0.7 + Math.sin(z * 0.45) * 2) + Math.sin(z * 0.8 + Math.sin(x * 0.5) * 2);
       if (fromRoad < 2 ? random() > 0.03 : group < 0.2 && random() > 0.12) continue;
-      if (this.obstacles.some((o) => Math.abs(toX(o.x) - x) < o.width / 2 / UNITS_PER_METRE && Math.abs(toZ(o.y) - z) < o.height / 2 / UNITS_PER_METRE)) continue;
+      if (this.map.obstacles.some((o) => Math.abs(toX(o.x) - x) < o.width / 2 / UNITS_PER_METRE && Math.abs(toZ(o.y) - z) < o.height / 2 / UNITS_PER_METRE)) continue;
       const size = (fromRoad < 2 ? 0.18 : 0.24) + random() * 0.2;
       dummy.position.set(x, 0, z);
       dummy.rotation.y = random() * 6.3;
@@ -171,10 +186,10 @@ export class GroundView {
   private createRubble(): THREE.Mesh {
     const random = seeded(7);
     const parts: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < this.width * this.depth * STONES; i++) {
       const size = 0.05 + random() * 0.13;
       const stone = new THREE.DodecahedronGeometry(size, 0).scale(1, 0.45, 0.8).rotateY(random() * 3);
-      parts.push(stone.translate((random() - 0.5) * WORLD_WIDTH, size * 0.2, (random() - 0.5) * WORLD_DEPTH));
+      parts.push(stone.translate((random() - 0.5) * this.width, size * 0.2, (random() - 0.5) * this.depth));
     }
     const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ color: 0x6b6a64 }));
     mesh.receiveShadow = true;

@@ -15,7 +15,17 @@ interface DamageNumber {
   drift: number;
 }
 
-/** Numbers that rise from zombies when they are hit, drawn on a 2D canvas over the game. */
+/** A name and health bar above a survivor. */
+export interface Label extends Point {
+  /** In metres. */
+  height: number;
+  text: string;
+  /** 0 to 1. */
+  health: number;
+  isLeader: boolean;
+}
+
+/** Names, and numbers that rise from zombies when they are hit, drawn on a 2D canvas over the game. */
 export class DamageNumbers {
   private numbers: DamageNumber[] = [];
   private readonly context: CanvasRenderingContext2D | null;
@@ -47,17 +57,32 @@ export class DamageNumbers {
     this.context?.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   }
 
-  update(deltaMs: number, toScreen: (x: number, y: number, height: number) => Point, calm: boolean): void {
+  update(
+    deltaMs: number, toScreen: (x: number, y: number, height: number) => Point, calm: boolean, labels: readonly Label[] = []
+  ): void {
     const { context } = this;
     if (!context) return;
     this.numbers = this.numbers.filter((number) => (number.ageMs += deltaMs) < LIFE_MS);
-    if (this.numbers.length === 0 && this.wasEmpty) return;
-    this.wasEmpty = this.numbers.length === 0;
+    const isEmpty = this.numbers.length + labels.length === 0;
+    if (isEmpty && this.wasEmpty) return;
+    this.wasEmpty = isEmpty;
     context.clearRect(0, 0, this.canvas.width, this.canvas.height);
     context.textAlign = "center";
     context.lineJoin = "round";
     context.lineWidth = 4;
     context.strokeStyle = "rgb(0 0 0 / 0.75)";
+    for (const { x, y, height, text, health, isLeader } of labels) {
+      const at = toScreen(x, y, height);
+      context.font = "bold 14px Arial, sans-serif";
+      context.fillStyle = isLeader ? "#ffd75e" : "#ffffff";
+      const name = isLeader ? `♛ ${text}` : text;
+      context.strokeText(name, at.x, at.y - 9);
+      context.fillText(name, at.x, at.y - 9);
+      context.fillStyle = "rgb(0 0 0 / 0.7)";
+      context.fillRect(at.x - 24, at.y - 4, 48, 6);
+      context.fillStyle = health > 0.5 ? "#57c25c" : health > 0.25 ? "#e09a2b" : "#e04a38";
+      context.fillRect(at.x - 23, at.y - 3, 46 * health, 4);
+    }
     for (const { x, y, damage, isKill, ageMs, drift } of this.numbers) {
       const progress = ageMs / LIFE_MS;
       const at = toScreen(x, y, 2);

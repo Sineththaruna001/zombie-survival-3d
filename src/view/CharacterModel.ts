@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { clone } from "three/addons/utils/SkeletonUtils.js";
 
 /**
  * In metres. Taller and broader than a real person, because the zombies have big cartoon heads and bodies and
@@ -29,7 +30,9 @@ export class CharacterModel {
   private readonly materials: THREE.MeshStandardMaterial[] = [];
   private current = "";
 
-  constructor({ scene, animations }: GLTF) {
+  /** Copies the model, so several survivors can look the same. */
+  constructor({ scene: original, animations }: GLTF) {
+    const scene = clone(original);
     this.model = scene;
     const bounds = new THREE.Box3().setFromObject(scene);
     const size = CHARACTER_HEIGHT / bounds.max.y;
@@ -38,8 +41,9 @@ export class CharacterModel {
     scene.rotation.y = Math.PI / 2;
     scene.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
-      // Keeps the full material, unlike the zombies: only one character is drawn at a time.
-      const material = child.material as THREE.MeshStandardMaterial;
+      // Keeps the full material, unlike the zombies: only a few characters are drawn at a time.
+      const material = (child.material as THREE.MeshStandardMaterial).clone();
+      child.material = material;
       material.color.multiplyScalar(BRIGHTNESS);
       material.envMapIntensity = REFLECTIONS;
       material.normalScale.multiplyScalar(RELIEF);
@@ -60,13 +64,22 @@ export class CharacterModel {
 
     this.mixer = new THREE.AnimationMixer(scene);
     // The flinch is added on top of whatever the player is doing.
-    const flinch = animations.find(({ name }) => name === "HitReact")!;
-    THREE.AnimationUtils.makeClipAdditive(flinch);
-    for (const clip of animations) this.actions.set(clip.name, this.mixer.clipAction(clip));
+    for (const clip of animations) {
+      const own = clip.name === "HitReact" ? THREE.AnimationUtils.makeClipAdditive(clip.clone()) : clip;
+      this.actions.set(clip.name, this.mixer.clipAction(own));
+    }
     const death = this.actions.get("Death")!;
     death.setLoop(THREE.LoopOnce, 1);
     death.clampWhenFinished = true;
     this.actions.get("HitReact")!.setLoop(THREE.LoopOnce, 1);
+  }
+
+  dispose(): void {
+    this.mixer.stopAllAction();
+    for (const material of this.materials) material.dispose();
+    this.model.traverse((child) => {
+      if (child instanceof THREE.SkinnedMesh) child.skeleton.dispose();
+    });
   }
 
   play(name: string, speed = 1): void {

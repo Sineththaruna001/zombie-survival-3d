@@ -18,6 +18,8 @@ export class Sfx {
   music: Music | null = null;
   private context: AudioContext | null = null;
   private output: AudioNode | null = null;
+  /** Where the sound being made goes: the output, or something quieter in front of it. */
+  private target: AudioNode | null = null;
   private noise: AudioBuffer | null = null;
 
   /** Browsers only allow sound after a click or key press, so call this from one. */
@@ -59,15 +61,23 @@ export class Sfx {
     writeStorage(STORAGE_KEYS.muted, this.muted ? "1" : "0");
   }
 
-  play(name: SoundName): void {
-    const { context } = this;
-    if (this.muted || !context) return;
+  /** `volume` from 0 to 1 is for sounds further away. */
+  play(name: SoundName, volume = 1): void {
+    const { context, output } = this;
+    if (this.muted || !context || !output) return;
+    this.target = output;
+    if (volume < 1) {
+      const quieter = context.createGain();
+      quieter.gain.value = volume;
+      quieter.connect(output);
+      this.target = quieter;
+    }
     switch (name) {
       case "pistol":
       case "shotgun":
       case "smg":
       case "rifle":
-        playGun(context, this.output ?? context.destination, this.whiteNoise(context), name);
+        playGun(context, this.target, this.whiteNoise(context), name);
         break;
       case "hit":
         this.tone(context, "triangle", 170, 80, 0.06, 0.12);
@@ -153,7 +163,7 @@ export class Sfx {
     const gain = context.createGain();
     gain.gain.setValueAtTime(volume, context.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + seconds);
-    gain.connect(this.output ?? context.destination);
+    gain.connect(this.target ?? context.destination);
     return gain;
   }
 

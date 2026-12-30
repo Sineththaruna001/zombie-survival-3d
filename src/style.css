@@ -180,6 +180,129 @@ body {
   font-weight: normal;
 }
 
+#board {
+  justify-self: end;
+  width: 190px;
+  margin-top: 6px;
+  padding: 6px 9px;
+  list-style: none;
+  background: rgb(0 0 0 / 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+#board li {
+  display: flex;
+  gap: 6px;
+}
+
+#board li > :first-child {
+  width: 18px;
+  text-align: left;
+  color: #c0cdbd;
+}
+
+#board .crown {
+  color: #ffd75e !important;
+}
+
+#board .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#board .bot {
+  color: #93a091;
+  font-size: 11px;
+  font-weight: normal;
+}
+
+#board .orbs {
+  margin-left: auto;
+  color: #6ff0c8;
+}
+
+#board .me {
+  color: #ffd75e;
+}
+
+#board .dead {
+  opacity: 0.45;
+}
+
+#map {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  width: 176px;
+  height: 132px;
+  border: 2px solid rgb(0 0 0 / 0.6);
+}
+
+#news {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #d5dfd2;
+}
+
+#upgrades {
+  position: fixed;
+  bottom: 86px;
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+
+#upgrades button {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  width: clamp(104px, 28vw, 176px);
+  padding: 8px 6px;
+  border-color: #2f9a78;
+  background: rgb(12 40 32 / 0.85);
+  font-size: 14px;
+  pointer-events: auto;
+}
+
+#upgrades button:hover {
+  background: rgb(24 78 62 / 0.95);
+}
+
+#upgrades span:last-child {
+  font-size: 12px;
+  font-weight: normal;
+  color: #c9efe2;
+}
+
+#name-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-weight: bold;
+}
+
+#player-name {
+  width: 190px;
+  padding: 9px 12px;
+  border: 2px solid #6f8f4c;
+  background: rgb(0 0 0 / 0.7);
+  color: #fff;
+  font: bold 17px Arial, sans-serif;
+  user-select: text;
+}
+
+#player-name:focus {
+  border-color: #ffd75e;
+  outline: none;
+}
+
 #dash-bar {
   height: 100%;
   transform-origin: left;
@@ -474,7 +597,28 @@ button:disabled {
   cursor: default;
 }
 
+@media (max-width: 940px) {
+  #map {
+    bottom: 88px;
+    width: 116px;
+    height: 87px;
+  }
+
+  #news {
+    bottom: 88px;
+  }
+
+  #upgrades {
+    bottom: 190px;
+  }
+}
+
 @media (max-width: 700px) {
+  #board {
+    width: 136px;
+    font-size: 11px;
+  }
+
   #combo {
     width: 96px;
     font-size: 16px;

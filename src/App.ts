@@ -1,23 +1,37 @@
 import {
-  BOSS, CHARACTER_ORDER, LOW_HEALTH, PERK_CHOICES, PICKUPS, STORAGE_KEYS, WEAPON_ORDER,
-  type CharacterId, type GameMode, type PerkId
+  ARENA, BOSS, CHARACTER_ORDER, LOW_HEALTH, PERK_CHOICES, PICKUPS, STORAGE_KEYS, WEAPON_ORDER,
+  type CharacterId, type PerkId, type PickupKind
 } from "./config/gameConfig";
 import { Input } from "./Input";
+import { RemoteRun } from "./net/RemoteRun";
+import { cleanName } from "./net/protocol";
 import { loadHighScore } from "./sim/ScoreSystem";
 import { Simulation, type GameEvent } from "./sim/Simulation";
+import type { Controls } from "./sim/Survivor";
 import { GameUI } from "./ui/GameUI";
 import { Sfx, type SoundName } from "./utils/Sfx";
 import { readStorage, writeStorage } from "./utils/storage";
 import { GameView } from "./view/GameView";
 import type { Models } from "./view/models";
 
-type State = "menu" | "characters" | "playing" | "paused" | "perks" | "over";
+/** Online is the Arena mode with other people. */
+type MenuMode = "endless" | "arena" | "online";
+type State = "menu" | "characters" | "connecting" | "playing" | "paused" | "perks" | "over";
 
 function soundFor(event: GameEvent): SoundName {
   if (event.type === "shoot") return event.weapon;
   if (event.type === "pickup" && event.kind === "nuke") return "nuke";
+  if (event.type === "died") return "kill";
+  if (event.type === "bossArrived") return "waveStart";
   return event.type;
 }
+
+/** Keys for the upgrades offered during a fight, where 1 to 4 already switch weapons. */
+const PERK_KEYS = ["KeyQ", "KeyE", "KeyF"];
+/** Sounds from further away than this are not heard. */
+const HEARING = 1000;
+/** Actions that make a sound only for the survivor who did them. */
+const PRIVATE_SOUNDS = new Set<GameEvent["type"]>(["switch", "dash", "jump", "land", "reload", "orb", "levelUp", "combo", "pickup"]);
 
 /** Connects input, simulation, view, sound and UI, and runs the main loop. */
 export class App {
@@ -28,18 +42,21 @@ export class App {
   private readonly sfx = new Sfx();
   private readonly ui = new GameUI((action, value) => this.act(action, value));
   private character = CHARACTER_ORDER.find((id) => id === readStorage(STORAGE_KEYS.character)) ?? CHARACTER_ORDER[0];
-  private mode: GameMode = "endless";
+  /** The connection of an online game. */
+  remote: RemoteRun | null = null;
+  private mode: MenuMode = "endless";
   private lastTime = 0;
   private heartbeatMs = 0;
 
   constructor(canvas: HTMLCanvasElement, numbersCanvas: HTMLCanvasElement, models: Models) {
     this.view = new GameView(canvas, numbersCanvas, models);
     this.input = new Input(canvas, (step) => {
-      if (this.state === "playing") this.sim.cycleWeapon(step);
+      if (this.state === "playing") this.run.cycleWeapon(step);
     });
     this.sim = this.newRun();
     this.ui.addCharacters(this.view.takePortraits(this.sim));
     this.chooseCharacter(this.character);
+    this.ui.playerName = readStorage(STORAGE_KEYS.name) ?? "";
     this.ui.setMuted(this.sfx.muted);
     this.ui.setMusic(!this.sfx.musicOff);
     this.openMenu();
@@ -50,8 +67,21 @@ export class App {
     requestAnimationFrame(this.frame);
   }
 
-  private newRun(): Simulation {
-    const sim = new Simulation(this.view.isVisible, Math.random, undefined, this.mode);
+  /** What the player's actions go to: the game itself, or the connection to the server. */
+  private get run(): Simulation | RemoteRun {
+    return this.remote ?? this.sim;
+  }
+
+  /** Arena goes on behind the results and, when online, behind the pause screen. */
+  private get isLive(): boolean {
+    if (this.state === "playing") return true;
+    return (this.state === "over" && this.sim.mode === "arena") || (this.state === "paused" && this.remote !== null);
+  }
+
+  private newRun(mode = this.mode, withRivals = true): Simulation {
+    const isArena = mode !== "endless";
+    const bots = isArena && withRivals ? ARENA.bots : 0;
+    const sim = new Simulation(this.view.isVisible, Math.random, undefined, isArena ? "arena" : "endless", { bots });
     this.view.reset(sim);
     return sim;
   }
@@ -62,31 +92,74 @@ export class App {
     if (action === "music") this.toggleMusic();
     this.sfx.play("click");
     if (action === "start") this.start();
-    else if (action === "mode") this.openCharacters(value as GameMode);
+    else if (action === "mode") this.openCharacters(value as MenuMode);
     else if (action === "character") this.chooseCharacter(value as CharacterId);
     else if (action === "resume") this.resume();
     else if (action === "menu") this.openMenu();
     else if (action === "perk") this.choosePerk(value as PerkId);
+    else if (action === "upgrade") this.upgrade(value as PerkId);
   }
 
   private start(): void {
-    this.sim = this.newRun();
+    const name = cleanName(this.ui.playerName);
+    if (this.mode !== "endless") writeStorage(STORAGE_KEYS.name, this.ui.playerName.trim() ? name : "");
+    if (this.state === "over" && this.remote) {
+      // The game goes on once the server answers.
+      this.remote.respawn(name, this.character);
+      return;
+    }
+    if (this.state === "over" && this.sim.mode === "arena") {
+      this.sim.enter(this.sim.player);
+      this.view.follow(this.sim);
+    } else if (this.mode === "online") {
+      this.connect(name);
+      return;
+    } else {
+      this.sim = this.newRun();
+      if (this.mode === "arena") this.sim.player.name = name;
+    }
+    this.play();
+  }
+
+  private play(): void {
     this.input.clear();
     this.state = "playing";
     this.ui.show(null);
+  }
+
+  private connect(name: string): void {
+    this.state = "connecting";
+    this.ui.showConnection("Joining the game...", "Cancel");
+    const remote = new RemoteRun(name, this.character, {
+      onReady: () => {
+        this.sim = remote.sim;
+        this.view.reset(this.sim);
+        this.play();
+      },
+      onEnd: (reason) => {
+        this.leave();
+        this.state = "connecting";
+        this.ui.showConnection(reason, "Main menu");
+      }
+    });
+    this.remote = remote;
+  }
+
+  /** Ends the online game, if there is one. */
+  private leave(): void {
+    this.remote?.close();
+    this.remote = null;
   }
 
   private pause(): void {
     if (this.state !== "playing") return;
     this.state = "paused";
     this.ui.show("pause");
+    this.ui.setPauseNote(this.remote !== null);
   }
 
   private resume(): void {
-    if (this.state !== "paused") return;
-    this.input.clear();
-    this.state = "playing";
-    this.ui.show(null);
+    if (this.state === "paused") this.play();
   }
 
   /** Held keys are kept, so the player can keep running straight after choosing. */
@@ -97,14 +170,17 @@ export class App {
   }
 
   private openMenu(): void {
-    this.sim = this.newRun();
+    this.leave();
+    this.sim = this.newRun("endless");
     this.state = "menu";
     this.ui.setHighScores(loadHighScore("endless"), loadHighScore("arena"));
     this.ui.show("menu");
   }
 
-  private openCharacters(mode: GameMode): void {
+  private openCharacters(mode: MenuMode): void {
     this.mode = mode;
+    this.sim = this.newRun(mode, false);
+    this.ui.askName(mode !== "endless");
     this.state = "characters";
     this.ui.show("characters");
   }
@@ -128,16 +204,28 @@ export class App {
 
   private onKey(event: KeyboardEvent): void {
     this.sfx.unlock();
+    // Letters typed as a name are not commands.
+    if (event.target instanceof HTMLInputElement) {
+      if (event.code === "Enter") {
+        // Or the same key press would also press the next screen's button.
+        event.preventDefault();
+        if (!event.repeat) this.start();
+      }
+      if (event.code === "Escape") this.openMenu();
+      return;
+    }
     // Stops a held key from pressing a menu button that appears meanwhile.
     if (event.code === "Space" && (this.state === "playing" || event.repeat)) event.preventDefault();
     if (event.code === "Enter" && event.repeat) event.preventDefault();
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === "KeyM") this.toggleSound();
     if (event.code === "KeyN") this.toggleMusic();
-    if (event.code === "KeyR" && this.state === "playing") this.sim.reload();
+    if (event.code === "KeyR" && this.state === "playing") this.run.reload();
     if (this.state === "playing") {
-      if (event.code === "Space") this.sim.jump();
-      if (event.code === "ShiftLeft" || event.code === "ShiftRight") this.sim.dash(this.input.moveX, this.input.moveY);
+      if (event.code === "Space") this.run.jump();
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") this.run.dash(this.input.moveX, this.input.moveY);
+      const perk = PERK_KEYS.indexOf(event.code);
+      if (perk >= 0 && this.sim.mode === "arena") this.upgrade(this.sim.perkChoices[perk]);
     }
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
     if (digit) this.onDigit(Number(digit[1]));
@@ -152,6 +240,11 @@ export class App {
     }
   }
 
+  /** Takes an upgrade in the middle of the fight. */
+  private upgrade(id: PerkId | undefined): void {
+    if (this.state === "playing" && id && this.run.choosePerk(id)) this.sfx.play("click");
+  }
+
   private stepCharacter(step: number): void {
     const count = CHARACTER_ORDER.length;
     this.sfx.play("click");
@@ -160,7 +253,7 @@ export class App {
 
   private onDigit(digit: number): void {
     if (this.state === "playing" && digit <= WEAPON_ORDER.length) {
-      this.sim.selectWeapon(WEAPON_ORDER[digit - 1]);
+      this.run.selectWeapon(WEAPON_ORDER[digit - 1]);
     } else if (this.state === "perks" && digit <= PERK_CHOICES && this.ui.perksReady) {
       this.sfx.play("click");
       this.choosePerk(this.sim.perkChoices[digit - 1]);
@@ -176,26 +269,50 @@ export class App {
     const elapsed = Math.min(Math.max(0, now - this.lastTime), 50);
     this.lastTime = now;
 
-    if (this.state === "playing") {
-      const { input, sim } = this;
-      const aim = this.view.aimPoint(input.pointerX, input.pointerY);
-      const events = sim.update(elapsed, {
-        moveX: input.moveX,
-        moveY: input.moveY,
-        aim: aim ?? { x: sim.player.x + 1, y: sim.player.y },
-        fire: input.firing
-      });
+    if (this.isLive) {
+      const events = this.run.update(elapsed, this.controls());
       for (const event of events) this.handle(event);
-      // Each sound plays once per frame, or a nuke would be deafening.
-      for (const sound of new Set(events.map(soundFor))) this.sfx.play(sound);
-      this.ui.update(sim);
+      this.playSounds(events);
+      this.ui.update(this.sim, elapsed);
       this.beatHeart(elapsed);
-    }
+      if (this.state === "over" && this.sim.player.isAlive) {
+        // The server has started a new life.
+        this.view.follow(this.sim);
+        this.play();
+      }
+    } else if (this.remote && this.state === "connecting") this.remote.update(elapsed, this.controls());
     this.updateMusic();
-    const isFrozen = this.state === "paused" || this.state === "perks";
-    const shot = this.state === "menu" ? "menu" : this.state === "characters" ? "character" : "run";
+    const isFrozen = (this.state === "paused" && !this.remote) || this.state === "perks";
+    const shot = this.state === "menu" ? "menu" : this.state === "characters" || this.state === "connecting" ? "character" : "run";
     this.view.render(this.sim, isFrozen ? 0 : elapsed, shot);
   };
+
+  private controls(): Controls {
+    const { input, sim: { player } } = this;
+    if (this.state !== "playing") {
+      const aim = { x: player.x + Math.cos(player.angle) * 100, y: player.y + Math.sin(player.angle) * 100 };
+      return { moveX: 0, moveY: 0, aim, fire: false };
+    }
+    const aim = this.view.aimPoint(input.pointerX, input.pointerY);
+    return { moveX: input.moveX, moveY: input.moveY, aim: aim ?? { x: player.x + 1, y: player.y }, fire: input.firing };
+  }
+
+  /** Each sound plays once per frame, or a nuke would be deafening. Things far away are quieter. */
+  private playSounds(events: readonly GameEvent[]): void {
+    const { player, survivors } = this.sim;
+    const loudest = new Map<SoundName, number>();
+    for (const event of events) {
+      const by = "by" in event ? event.by : undefined;
+      const isMine = by === player.id;
+      if (!isMine && PRIVATE_SOUNDS.has(event.type)) continue;
+      const place = "zombie" in event ? event.zombie : "x" in event ? event : survivors.find(({ id }) => id === by);
+      const distance = isMine || !place ? 0 : Math.hypot(place.x - player.x, place.y - player.y);
+      const volume = distance < 300 ? (isMine || !by ? 1 : 0.6) : 0.6 * (1 - (distance - 300) / (HEARING - 300));
+      const sound = event.type === "hurt" && !isMine ? "hit" : event.type === "died" && isMine ? "gameOver" : soundFor(event);
+      if (volume > 0.02) loudest.set(sound, Math.max(loudest.get(sound) ?? 0, volume));
+    }
+    for (const [sound, volume] of loudest) this.sfx.play(sound, volume);
+  }
 
   /** A heartbeat while health is low, faster as it gets lower. */
   private beatHeart(elapsed: number): void {
@@ -213,22 +330,40 @@ export class App {
 
   private updateMusic(): void {
     const { sim, state } = this;
-    const inRun = state !== "menu" && state !== "characters" && state !== "over";
-    const zombies = inRun ? sim.zombies.length : 0;
+    const inRun = state === "playing" || state === "paused" || state === "perks";
+    const isClose = ({ x, y }: { x: number; y: number }) => Math.hypot(x - sim.player.x, y - sim.player.y) < 800;
+    const near = sim.mode === "arena" ? sim.zombies.filter(isClose) : sim.zombies;
+    const zombies = inRun ? near.length : 0;
+    const hasBoss = near.some(({ kind }) => kind === "boss");
     let intensity: 0 | 1 | 2 | 3 = 0;
-    if (inRun) intensity = sim.breakMs > 0 ? 1 : sim.boss || zombies >= 25 ? 3 : 2;
+    if (inRun) intensity = sim.breakMs > 0 ? 1 : hasBoss || zombies >= 25 ? 3 : 2;
     this.sfx.music?.setMood({ intensity, zombies, quiet: state === "paused" || state === "perks" });
+  }
+
+  private announcePickup(kind: PickupKind): void {
+    this.ui.announce(PICKUPS[kind].name);
+    if (kind === "nuke") this.ui.flashBlast();
+  }
+
+  private onDeath(event: Extract<GameEvent, { type: "died" }>): void {
+    const { player } = this.sim;
+    this.ui.addNews(event.killer ? `${event.killer} defeated ${event.name}` : `The horde got ${event.name}`);
+    if (event.killerId === player.id) this.ui.announce(`You defeated ${event.name}`);
+    if (event.by !== player.id) return;
+    this.state = "over";
+    this.ui.showGameOver(this.sim, player.score.finish(), event.killer);
   }
 
   private handle(event: GameEvent): void {
     this.view.handle(event);
-    if (event.type === "hurt") this.ui.flashHurt();
-    if (event.type === "pickup") {
-      this.ui.announce(PICKUPS[event.kind].name);
-      if (event.kind === "nuke") this.ui.flashBlast();
-    }
-    if (event.type === "levelUp") this.ui.announce(`Level ${event.level}`);
-    if (event.type === "combo") this.ui.announce(`${event.count} kill combo!`);
+    const { player } = this.sim;
+    const isMine = "by" in event && event.by === player.id;
+    if (event.type === "died") this.onDeath(event);
+    if (event.type === "bossArrived") this.ui.announce(`${BOSS.name} is in the city`);
+    if (isMine && event.type === "hurt") this.ui.flashHurt(Math.min(1, 0.25 + event.damage / 13));
+    if (isMine && event.type === "pickup") this.announcePickup(event.kind);
+    if (isMine && event.type === "levelUp") this.ui.announce(`Level ${event.level}`);
+    if (isMine && event.type === "combo") this.ui.announce(`${event.count} kill combo!`);
     if (event.type === "waveStart") {
       this.ui.announce(event.isBoss ? `Wave ${event.wave}: ${BOSS.name}` : `Wave ${event.wave}`);
     }

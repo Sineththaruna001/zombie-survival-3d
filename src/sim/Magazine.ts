@@ -42,6 +42,13 @@ export class Magazine {
     this.reloadMs = reloadMs;
   }
 
+  /** Shows what an online server says. */
+  sync(ammo: number, size: number, reloading: boolean): void {
+    this.ammo = ammo;
+    this.size = size;
+    this.reloadLeftMs = reloading ? 1 : 0;
+  }
+
   cancelReload(): void {
     this.reloadLeftMs = 0;
   }

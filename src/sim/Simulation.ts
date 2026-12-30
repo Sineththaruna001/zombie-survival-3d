@@ -1,5 +1,6 @@
 import {
   ARENA,
+  CHARACTER_ORDER,
   BOSS,
   BULLET_RADIUS,
   COMBO,
@@ -17,8 +18,8 @@ import {
   WEAPON_ORDER,
   WEAPON_SWITCH_MS,
   WEAPONS,
-  WORLD,
   ZOMBIES,
+  type CharacterId,
   type GameMode,
   type Obstacle,
   type PerkId,
@@ -27,14 +28,19 @@ import {
   type ZombieKind,
   type ZombieType
 } from "../config/gameConfig";
+import { MAPS, type GameMap } from "../config/maps";
+import { botStartOrbs, newBrain, pickBotName, runBot } from "./bots";
 import { getDifficulty, getWaveSize, isBossWave, pickZombieKind, type Difficulty } from "./difficulty";
 import { findSpawnPosition, segmentHitsCircle, type Point } from "./geometry";
-import { growthAt, levelFor } from "./growth";
-import { Magazine } from "./Magazine";
+import { growthAt } from "./growth";
+import type { Magazine } from "./Magazine";
 import { Cover, FlowField } from "./obstacles";
 import { offerPerks, type PerkRanks } from "./perks";
 import { pickPickupKind } from "./pickups";
-import { ScoreSystem } from "./ScoreSystem";
+import type { ScoreSystem } from "./ScoreSystem";
+import { Survivor, type Controls } from "./Survivor";
+
+export type { Controls } from "./Survivor";
 
 export interface Zombie extends Point {
   readonly id: number;
@@ -43,6 +49,8 @@ export interface Zombie extends Point {
   readonly speed: number;
   readonly maxHealth: number;
   health: number;
+  /** Who it is after. Null when nobody is alive. */
+  target: Survivor | null;
   angle: number;
   flashMs: number;
   /** Time until the next special attack. */
@@ -66,6 +74,9 @@ export interface Spit extends Point {
 }
 
 export interface Bullet extends Point {
+  readonly id: number;
+  /** The survivor who fired it. */
+  readonly by: number;
   readonly weapon: WeaponId;
   readonly angle: number;
   readonly speed: number;
@@ -85,115 +96,69 @@ export interface Pickup extends Point {
   lifeMs: number;
 }
 
-export interface PlayerState extends Point {
-  health: number;
-  maxHealth: number;
-  /** Grows with the level in Arena. */
-  radius: number;
-  /** 1 is the normal size. */
-  size: number;
-  /** Always 0 in Endless. */
-  orbs: number;
-  level: number;
-  angle: number;
-  moving: boolean;
-  invulnerableMs: number;
-  /** Time left in the current dash. */
-  dashMs: number;
-  dashCooldownMs: number;
-  /** Time left in the air. */
-  jumpMs: number;
-  /** Time left before the next jump. */
-  jumpCooldownMs: number;
-}
-
-export interface Controls {
-  /** Movement direction, each -1, 0 or 1. Positive y is towards the camera. */
-  moveX: number;
-  moveY: number;
-  aim: Point;
-  fire: boolean;
-}
-
-/** Dropped by zombies in Arena. Collecting them makes the player grow. */
+/** Dropped by zombies and dead survivors in Arena. Collecting them makes a survivor grow. */
 export interface Orb extends Point {
   readonly id: number;
   readonly value: number;
   lifeMs: number;
 }
 
-/** Things the view and sound need to react to. */
+/** Things the view and sound need to react to. `by` is the id of the survivor it is about. */
 export type GameEvent =
-  | { type: "shoot"; weapon: WeaponId }
-  | { type: "switch" }
-  | { type: "dash" }
-  | { type: "jump" }
-  | { type: "land"; x: number; y: number }
-  | { type: "pickup"; kind: PickupKind }
+  | { type: "shoot"; weapon: WeaponId; by: number }
+  | { type: "switch"; by: number }
+  | { type: "dash"; by: number }
+  | { type: "jump"; by: number }
+  | { type: "land"; x: number; y: number; by: number }
+  | { type: "pickup"; kind: PickupKind; by: number }
+  | { type: "reload"; by: number }
+  | { type: "orb"; by: number }
+  /** Only for a level not reached before in this life. */
+  | { type: "levelUp"; level: number; by: number }
+  | { type: "combo"; count: number; by: number }
+  /** `angle` is the direction the hit came in. */
+  | { type: "hurt"; x: number; y: number; angle: number; damage: number; by: number }
+  /** Arena only. `killer` is empty when zombies did it. */
+  | { type: "died"; x: number; y: number; by: number; name: string; killer: string; killerId: number }
   | { type: "waveStart"; wave: number; isBoss: boolean }
   | { type: "waveCleared"; wave: number; choices: PerkId[] }
+  | { type: "bossArrived" }
   | { type: "impact"; x: number; y: number; weapon?: WeaponId }
-  | { type: "spit" }
-  | { type: "charge" }
+  | { type: "spit"; x: number; y: number }
+  | { type: "charge"; x: number; y: number }
+  | { type: "swing"; x: number; y: number }
   | { type: "explosion"; x: number; y: number }
-  | { type: "hit"; x: number; y: number; zombie: Zombie; damage: number; weapon?: WeaponId }
+  /** `by` is missing when no survivor caused it. */
+  | { type: "hit"; x: number; y: number; zombie: Zombie; damage: number; weapon?: WeaponId; by?: number }
   /** `damage` is 0 when a nuke did it. */
-  | { type: "kill"; zombie: Zombie; damage: number; weapon?: WeaponId }
-  | { type: "combo"; count: number }
-  | { type: "swing" }
-  /** `angle` is the direction the hit came in. */
-  | { type: "hurt"; x: number; y: number; angle: number }
-  | { type: "reload" }
-  | { type: "orb" }
-  /** Only for a level not reached before in this run. */
-  | { type: "levelUp"; level: number }
+  | { type: "kill"; zombie: Zombie; damage: number; weapon?: WeaponId; by?: number }
   | { type: "gameOver"; isRecord: boolean };
+
+export interface RunOptions {
+  /** Computer rivals. */
+  bots?: number;
+  /** False on the online server, where everyone joins later. */
+  hasPlayer?: boolean;
+}
 
 /** Part of its walking speed a zombie keeps while swinging. */
 const SWING_STEP = 0.6;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** How high the player is, from 0 on the ground to 1 at the top of a jump. */
-export function jumpHeight({ jumpMs }: PlayerState): number {
+/** How high a survivor is, from 0 on the ground to 1 at the top of a jump. */
+export function jumpHeight({ jumpMs }: { jumpMs: number }): number {
   const left = jumpMs / JUMP.durationMs;
   return 4 * left * (1 - left);
 }
 
 /** All game rules for one run. Knows nothing about rendering, input devices or sound. */
 export class Simulation {
-  readonly player: PlayerState = {
-    x: WORLD.width / 2,
-    y: WORLD.height / 2,
-    health: PLAYER.maxHealth,
-    maxHealth: PLAYER.maxHealth,
-    radius: PLAYER.radius,
-    size: 1,
-    orbs: 0,
-    level: 1,
-    angle: 0,
-    moving: false,
-    invulnerableMs: 0,
-    dashMs: 0,
-    dashCooldownMs: 0,
-    jumpMs: 0,
-    jumpCooldownMs: 0
-  };
-  weapon: WeaponId = "pistol";
-  readonly magazines = Object.fromEntries(
-    WEAPON_ORDER.map((id) => {
-      const { magazineSize, reloadMs, fireIntervalMs } = WEAPONS[id];
-      return [id, new Magazine(magazineSize, reloadMs, fireIntervalMs)];
-    })
-  ) as Record<WeaponId, Magazine>;
-  readonly perks: PerkRanks = {
-    damage: 0, fireRate: 0, reload: 0, magazine: 0, health: 0, regen: 0, speed: 0, dash: 0
-  };
-  /** Perks waiting for a choice. Empty when there is nothing to choose. */
-  perkChoices: PerkId[] = [];
-  /** Time left on each power-up. */
-  readonly powerUps = { rapidFire: 0, doubleDamage: 0 };
-  readonly score: ScoreSystem;
+  /** The one at this screen. */
+  player: Survivor;
+  /** Everyone in the run, dead or alive. */
+  survivors: Survivor[] = [];
+  readonly map: GameMap;
   zombies: Zombie[] = [];
   bullets: Bullet[] = [];
   pickups: Pickup[] = [];
@@ -211,27 +176,95 @@ export class Simulation {
   private readonly field: FlowField;
   private readonly bossField: FlowField;
   private bossPending = false;
-  private events: GameEvent[] = [{ type: "waveStart", wave: 1, isBoss: false }];
+  private events: GameEvent[] = [];
   private nextId = 1;
-  private switchMs = 0;
-  private regenMs = 0;
-  private dashX = 0;
-  private dashY = 0;
-  /** Set once a jump is high enough to clear barricades, until the player lands. */
-  private overBarricades = false;
-  private bestLevel = 1;
+  private fieldMs = 0;
+  private bossMs: number = ARENA.bossEveryMs;
 
   constructor(
     private readonly isVisible: (x: number, y: number) => boolean = () => false,
     private readonly random: () => number = Math.random,
     obstacles?: readonly Obstacle[],
-    readonly mode: GameMode = "endless"
+    readonly mode: GameMode = "endless",
+    { bots = 0, hasPlayer = true }: RunOptions = {}
   ) {
-    this.score = new ScoreSystem(mode);
-    if (mode === "arena") this.setOrbs(ARENA.startOrbs);
-    this.cover = new Cover(obstacles);
-    this.field = new FlowField(this.cover, ZOMBIES.brute.radius);
-    this.bossField = new FlowField(this.cover, ZOMBIES.boss.radius);
+    this.map = MAPS[mode];
+    this.cover = new Cover(obstacles ?? this.map.obstacles);
+    this.field = new FlowField(this.cover, ZOMBIES.brute.radius, this.map);
+    this.bossField = new FlowField(this.cover, ZOMBIES.boss.radius, this.map);
+    this.player = new Survivor(this.nextId++, "You", undefined, mode);
+    this.player.reset((this.map.left + this.map.right) / 2, (this.map.top + this.map.bottom) / 2);
+    if (hasPlayer) this.survivors.push(this.player);
+    if (mode === "arena") this.setOrbs(this.player, ARENA.startOrbs);
+    else this.events.push({ type: "waveStart", wave: 1, isBoss: false });
+    for (let i = 0; i < bots; i++) this.addBot();
+  }
+
+  // Shortcuts to the player at this screen.
+  get weapon(): WeaponId { return this.player.weapon; }
+  get magazines(): Record<WeaponId, Magazine> { return this.player.magazines; }
+  get magazine(): Magazine { return this.player.magazine; }
+  get perks(): PerkRanks { return this.player.perks; }
+  get perkChoices(): PerkId[] { return this.player.perkChoices; }
+  get powerUps(): Survivor["powerUps"] { return this.player.powerUps; }
+  get score(): ScoreSystem { return this.player.score; }
+  get dashCost(): number { return this.player.dashCost; }
+
+  /** Everyone, from most to fewest orbs. The dead come last. */
+  get ranking(): Survivor[] {
+    return [...this.survivors].sort((a, b) =>
+      Number(b.isAlive) - Number(a.isAlive) || b.orbs - a.orbs || a.id - b.id);
+  }
+
+  addBot(): Survivor {
+    const { random } = this;
+    const name = pickBotName(this.survivors.map((other) => other.name), random);
+    const character = CHARACTER_ORDER[Math.floor(random() * CHARACTER_ORDER.length)];
+    const bot = new Survivor(this.nextId++, name, character, this.mode, newBrain(random));
+    this.survivors.push(bot);
+    this.enter(bot, botStartOrbs(random));
+    return bot;
+  }
+
+  /** Adds another person in an online game. */
+  addPerson(name: string, character: CharacterId): Survivor {
+    const person = new Survivor(this.nextId++, name, character, this.mode);
+    this.survivors.push(person);
+    this.enter(person);
+    return person;
+  }
+
+  removeSurvivor(survivor: Survivor): void {
+    this.survivors = this.survivors.filter((other) => other !== survivor);
+  }
+
+  /** Starts a new life at a quiet place, with a short protection. */
+  enter(survivor: Survivor, orbs: number = ARENA.startOrbs): void {
+    const { x, y } = this.findQuietPlace(survivor);
+    survivor.reset(x, y);
+    this.setOrbs(survivor, orbs);
+    // Bots that join with more orbs do not get a level-up for each.
+    survivor.perksOwed = 0;
+    survivor.perkChoices = [];
+    survivor.health = survivor.maxHealth;
+    survivor.shieldMs = survivor.invulnerableMs = ARENA.shieldMs;
+  }
+
+  private findQuietPlace(survivor: Survivor): Point {
+    const { left, top, right, bottom } = this.map;
+    let best: Point = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    let bestSpace = -1;
+    const others: Point[] = [...this.zombies, ...this.survivors.filter((other) => other !== survivor && other.isAlive)];
+    for (let i = 0; i < 24; i++) {
+      const place = {
+        x: left + 120 + this.random() * (right - left - 240),
+        y: top + 120 + this.random() * (bottom - top - 240)
+      };
+      if (this.cover.overlaps(place, 60)) continue;
+      const space = others.reduce((least, other) => Math.min(least, Math.hypot(other.x - place.x, other.y - place.y)), 5000);
+      if (space > bestSpace) [best, bestSpace] = [place, space];
+    }
+    return best;
   }
 
   /** Zombies still to kill in this wave. */
@@ -243,52 +276,66 @@ export class Simulation {
     return this.zombies.find((zombie) => zombie.kind === "boss");
   }
 
-  /** The magazine of the weapon in hand. */
-  get magazine(): Magazine {
-    return this.magazines[this.weapon];
-  }
-
-  /** Orbs a dash costs. Always 0 outside Arena. */
-  get dashCost(): number {
-    if (this.mode !== "arena") return 0;
-    const cost = ARENA.dashCost + this.player.level - 1;
-    return Math.max(1, Math.round(cost * (1 - this.perks.dash * PERKS.dash.amount)));
-  }
-
   get dashCooldownTotalMs(): number {
-    if (this.mode === "arena") return ARENA.dashCooldownMs;
-    return DASH.cooldownMs * (1 - this.perks.dash * PERKS.dash.amount);
+    return this.dashCooldown(this.player);
   }
 
-  /** Advances the run and returns what happened. */
-  update(deltaMs: number, controls: Controls): GameEvent[] {
+  private dashCooldown(survivor: Survivor): number {
+    if (this.mode === "arena") return ARENA.dashCooldownMs;
+    return DASH.cooldownMs * (1 - survivor.perks.dash * PERKS.dash.amount);
+  }
+
+  /** Advances the run and returns what happened. `controls` are for the player at this screen. */
+  update(deltaMs: number, controls?: Controls): GameEvent[] {
+    if (controls) this.player.controls = controls;
     if (!this.isOver) {
-      this.score.tick(deltaMs);
-      this.updatePlayer(deltaMs, controls);
-      this.updateWeapon(deltaMs, controls.fire);
+      for (const survivor of this.survivors) this.updateSurvivor(survivor, deltaMs);
       this.updateBullets(deltaMs);
       this.updatePickups(deltaMs);
       this.updateOrbs(deltaMs);
       this.updateZombies(deltaMs);
       this.updateSpits(deltaMs);
-      this.updateWave(deltaMs);
+      if (this.mode === "arena") this.updateHorde(deltaMs);
+      else this.updateWave(deltaMs);
     }
-    const events = this.events;
+    return this.takeEvents();
+  }
+
+  takeEvents(): GameEvent[] {
+    const { events } = this;
     this.events = [];
     return events;
   }
 
-  reload(): void {
-    if (!this.isOver && this.magazine.startReload()) this.events.push({ type: "reload" });
+  private updateSurvivor(survivor: Survivor, deltaMs: number): void {
+    const { brain } = survivor;
+    if (!survivor.isAlive) {
+      if (!brain) return;
+      survivor.respawnMs -= deltaMs;
+      if (survivor.respawnMs <= 0) this.enter(survivor, botStartOrbs(this.random));
+      return;
+    }
+    if (brain) runBot(this, survivor, brain, deltaMs, this.random);
+    survivor.score.tick(deltaMs);
+    survivor.powerUps.rapidFire = Math.max(0, survivor.powerUps.rapidFire - deltaMs);
+    survivor.powerUps.doubleDamage = Math.max(0, survivor.powerUps.doubleDamage - deltaMs);
+    this.move(survivor, deltaMs);
+    this.updateWeapon(survivor, deltaMs, survivor.controls.fire);
   }
 
-  selectWeapon(id: WeaponId): void {
-    if (this.isOver || id === this.weapon) return;
+  reload(survivor = this.player): void {
+    if (!this.isOver && survivor.isAlive && survivor.magazine.startReload()) {
+      this.events.push({ type: "reload", by: survivor.id });
+    }
+  }
+
+  selectWeapon(id: WeaponId, survivor = this.player): void {
+    if (this.isOver || !survivor.isAlive || id === survivor.weapon) return;
     // An unfinished reload is lost, and starts over when the weapon is taken out again.
-    this.magazine.cancelReload();
-    this.weapon = id;
-    this.switchMs = WEAPON_SWITCH_MS;
-    this.events.push({ type: "switch" });
+    survivor.magazine.cancelReload();
+    survivor.weapon = id;
+    survivor.switchMs = WEAPON_SWITCH_MS;
+    this.events.push({ type: "switch", by: survivor.id });
   }
 
   /** Moves through the weapon slots, wrapping around at the ends. */
@@ -298,48 +345,56 @@ export class Simulation {
   }
 
   /** Dashes in the movement direction, or straight back from the aim when standing still. */
-  dash(moveX: number, moveY: number): void {
-    const { player } = this;
-    if (this.isOver || player.dashCooldownMs > 0 || player.orbs < this.dashCost) return;
-    this.setOrbs(player.orbs - this.dashCost);
+  dash(moveX: number, moveY: number, survivor = this.player): void {
+    const cost = survivor.dashCost;
+    if (this.isOver || !survivor.isAlive || survivor.dashCooldownMs > 0 || survivor.orbs < cost) return;
+    this.setOrbs(survivor, survivor.orbs - cost);
     const length = Math.hypot(moveX, moveY);
-    this.dashX = length > 0 ? moveX / length : -Math.cos(player.angle);
-    this.dashY = length > 0 ? moveY / length : -Math.sin(player.angle);
-    player.dashMs = DASH.durationMs;
-    player.dashCooldownMs = this.dashCooldownTotalMs;
-    this.events.push({ type: "dash" });
+    survivor.dashX = length > 0 ? moveX / length : -Math.cos(survivor.angle);
+    survivor.dashY = length > 0 ? moveY / length : -Math.sin(survivor.angle);
+    survivor.dashMs = DASH.durationMs;
+    survivor.dashCooldownMs = this.dashCooldown(survivor);
+    this.events.push({ type: "dash", by: survivor.id });
   }
 
-  /** Jumps up. The player keeps full control of their movement in the air. */
-  jump(): void {
-    const { player } = this;
-    if (this.isOver || player.jumpCooldownMs > 0) return;
-    player.jumpMs = JUMP.durationMs;
-    player.jumpCooldownMs = JUMP.durationMs + JUMP.landingMs;
-    this.events.push({ type: "jump" });
+  /** Jumps up. Movement in the air stays fully controlled. */
+  jump(survivor = this.player): void {
+    if (this.isOver || !survivor.isAlive || survivor.jumpCooldownMs > 0) return;
+    survivor.jumpMs = JUMP.durationMs;
+    survivor.jumpCooldownMs = JUMP.durationMs + JUMP.landingMs;
+    this.events.push({ type: "jump", by: survivor.id });
   }
 
   /** Takes one of the offered perks. Returns false if it was not on offer. */
-  choosePerk(id: PerkId): boolean {
-    if (this.isOver || !this.perkChoices.includes(id)) return false;
-    this.perkChoices = [];
-    this.perks[id] += 1;
-    const { player, perks } = this;
+  choosePerk(id: PerkId, survivor = this.player): boolean {
+    if (this.isOver || !survivor.isAlive || !survivor.perkChoices.includes(id)) return false;
+    survivor.perkChoices = [];
+    const { perks } = survivor;
+    perks[id] += 1;
     if (id === "health") {
-      player.maxHealth += PERKS.health.amount;
-      player.health += PERKS.health.amount;
+      survivor.maxHealth += PERKS.health.amount;
+      survivor.health += PERKS.health.amount;
     }
     if (id === "magazine" || id === "reload") {
       for (const weapon of WEAPON_ORDER) {
         const { magazineSize, reloadMs } = WEAPONS[weapon];
-        this.magazines[weapon].upgrade(
+        survivor.magazines[weapon].upgrade(
           Math.round(magazineSize * (1 + perks.magazine * PERKS.magazine.amount)),
           reloadMs * (1 - PERKS.reload.amount) ** perks.reload
         );
       }
     }
-    player.invulnerableMs = Math.max(player.invulnerableMs, PERK_GRACE_MS);
+    if (this.mode === "arena") this.offerPerk(survivor);
+    // Endless pauses for the choice, so players need a moment to find their bearings.
+    else survivor.invulnerableMs = Math.max(survivor.invulnerableMs, PERK_GRACE_MS);
     return true;
+  }
+
+  /** In Arena every new level brings a choice, without stopping the fight. */
+  private offerPerk(survivor: Survivor): void {
+    if (survivor.perksOwed === 0 || survivor.perkChoices.length > 0) return;
+    survivor.perksOwed -= 1;
+    survivor.perkChoices = offerPerks(survivor.perks, this.random);
   }
 
   addPickup(kind: PickupKind, x: number, y: number): Pickup {
@@ -348,11 +403,11 @@ export class Simulation {
     return pickup;
   }
 
-  addZombie(kind: ZombieKind, x: number, y: number): Zombie {
+  addZombie(kind: ZombieKind, x: number, y: number, difficulty = this.difficulty): Zombie {
     const stats = ZOMBIES[kind];
-    const returns = kind === "boss" ? Math.max(0, this.wave / WAVES.bossEvery - 1) : 0;
+    const returns = kind === "boss" && this.mode === "endless" ? Math.max(0, this.wave / WAVES.bossEvery - 1) : 0;
     const health = Math.round(
-      stats.health * this.difficulty.healthMultiplier * (1 + returns * BOSS.healthPerReturn)
+      stats.health * difficulty.healthMultiplier * (1 + returns * BOSS.healthPerReturn)
     );
     const zombie: Zombie = {
       id: this.nextId++,
@@ -362,8 +417,9 @@ export class Simulation {
       y,
       maxHealth: health,
       health,
-      speed: stats.speed * this.difficulty.speedMultiplier * (0.9 + this.random() * 0.2),
-      angle: Math.atan2(this.player.y - y, this.player.x - x),
+      target: this.nearestSurvivor({ x, y }),
+      speed: stats.speed * difficulty.speedMultiplier * (0.9 + this.random() * 0.2),
+      angle: 0,
       flashMs: 0,
       // Spitters differ a little, so a group does not fire all at once.
       attackMs: kind === "boss" ? BOSS.cooldownMs / 2 : this.random() * 800,
@@ -374,6 +430,7 @@ export class Simulation {
       swingMs: 0,
       restMs: 0
     };
+    zombie.angle = this.angleToTarget(zombie);
     this.zombies.push(zombie);
     return zombie;
   }
@@ -399,106 +456,106 @@ export class Simulation {
     } else {
       this.breakMs = WAVES.breakMs;
       this.spits = [];
-      this.perkChoices = offerPerks(this.perks, this.random);
+      this.player.perkChoices = offerPerks(this.perks, this.random);
       this.events.push({ type: "waveCleared", wave: this.wave, choices: this.perkChoices });
     }
   }
 
-  private movePlayer(dx: number, dy: number): void {
-    const { player } = this;
+  private slide(survivor: Survivor, dx: number, dy: number): void {
+    const { left, top, right, bottom } = this.map;
+    const { radius } = survivor;
     // Small steps, so a dash in a slow frame cannot pass through a barricade.
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 10));
     for (let i = 0; i < steps; i++) {
-      player.x = clamp(player.x + dx / steps, player.radius, WORLD.width - player.radius);
-      player.y = clamp(player.y + dy / steps, player.radius, WORLD.height - player.radius);
-      this.cover.pushOut(player, player.radius, this.overBarricades);
+      survivor.x = clamp(survivor.x + dx / steps, left + radius, right - radius);
+      survivor.y = clamp(survivor.y + dy / steps, top + radius, bottom - radius);
+      this.cover.pushOut(survivor, radius, survivor.overBarricades);
     }
   }
 
-  private updateJump(deltaMs: number): void {
-    const { player } = this;
-    player.jumpCooldownMs = Math.max(0, player.jumpCooldownMs - deltaMs);
-    if (player.jumpMs === 0) return;
-    player.jumpMs = Math.max(0, player.jumpMs - deltaMs);
-    if (jumpHeight(player) >= JUMP.clearHeight) this.overBarricades = true;
-    if (player.jumpMs > 0) return;
-    this.overBarricades = false;
+  private updateJump(survivor: Survivor, deltaMs: number): void {
+    survivor.jumpCooldownMs = Math.max(0, survivor.jumpCooldownMs - deltaMs);
+    if (survivor.jumpMs === 0) return;
+    survivor.jumpMs = Math.max(0, survivor.jumpMs - deltaMs);
+    if (jumpHeight(survivor) >= JUMP.clearHeight) survivor.overBarricades = true;
+    if (survivor.jumpMs > 0) return;
+    survivor.overBarricades = false;
     // Slides off a barricade when landing on one.
-    this.cover.pushOut(player, player.radius);
-    this.events.push({ type: "land", x: player.x, y: player.y });
+    this.cover.pushOut(survivor, survivor.radius);
+    this.events.push({ type: "land", x: survivor.x, y: survivor.y, by: survivor.id });
   }
 
-  private updatePlayer(deltaMs: number, { moveX, moveY, aim }: Controls): void {
-    const { player, perks } = this;
-    this.updateJump(deltaMs);
-    player.dashCooldownMs = Math.max(0, player.dashCooldownMs - deltaMs);
+  /** Movement, aim and timers. Online players also run this themselves, so they never wait for the server to move. */
+  move(survivor: Survivor, deltaMs: number): void {
+    const { perks, controls: { moveX, moveY, aim } } = survivor;
+    this.updateJump(survivor, deltaMs);
+    survivor.dashCooldownMs = Math.max(0, survivor.dashCooldownMs - deltaMs);
     // A dash can end partway through a frame. The rest of the frame is normal movement.
-    const dashing = Math.min(deltaMs, player.dashMs);
-    player.dashMs -= dashing;
+    const dashing = Math.min(deltaMs, survivor.dashMs);
+    survivor.dashMs -= dashing;
     const dashStep = (DASH.speed * dashing) / 1000;
-    this.movePlayer(this.dashX * dashStep, this.dashY * dashStep);
+    this.slide(survivor, survivor.dashX * dashStep, survivor.dashY * dashStep);
 
     const length = Math.hypot(moveX, moveY);
-    player.moving = length > 0;
+    survivor.moving = length > 0;
     if (length > 0) {
       // Dividing by the length keeps diagonal movement at the same speed.
-      const speed = PLAYER.speed * (1 + perks.speed * PERKS.speed.amount) * growthAt(player.level).speed;
+      const speed = PLAYER.speed * (1 + perks.speed * PERKS.speed.amount) * growthAt(survivor.level).speed;
       const step = (speed * (deltaMs - dashing)) / 1000 / length;
-      this.movePlayer(moveX * step, moveY * step);
+      this.slide(survivor, moveX * step, moveY * step);
     }
-    player.angle = Math.atan2(aim.y - player.y, aim.x - player.x);
-    player.invulnerableMs = Math.max(0, player.invulnerableMs - deltaMs);
+    survivor.angle = Math.atan2(aim.y - survivor.y, aim.x - survivor.x);
+    survivor.invulnerableMs = Math.max(0, survivor.invulnerableMs - deltaMs);
+    survivor.shieldMs = Math.max(0, survivor.shieldMs - deltaMs);
 
-    this.regenMs += deltaMs * perks.regen * PERKS.regen.amount;
-    while (this.regenMs >= 1000) {
-      this.regenMs -= 1000;
-      this.heal(1);
+    survivor.regenMs += deltaMs * perks.regen * PERKS.regen.amount;
+    while (survivor.regenMs >= 1000) {
+      survivor.regenMs -= 1000;
+      survivor.heal(1);
     }
   }
 
-  private heal(amount: number): void {
-    const { player } = this;
-    player.health = Math.min(player.maxHealth, player.health + amount);
-  }
-
-  private updateWeapon(deltaMs: number, fire: boolean): void {
-    const { perks, powerUps, player } = this;
+  private updateWeapon(survivor: Survivor, deltaMs: number, fire: boolean): void {
+    const { perks, powerUps, magazines, id: by } = survivor;
     const fireRate =
       (1 + perks.fireRate * PERKS.fireRate.amount) *
       (powerUps.rapidFire > 0 ? PICKUP_RULES.rapidFireMultiplier : 1);
     // Every weapon cools down, so switching away and back cannot skip the wait between shots.
     for (const id of WEAPON_ORDER) {
-      if (this.magazines[id].tick(deltaMs, fireRate)) this.events.push({ type: "reload" });
+      if (magazines[id].tick(deltaMs, fireRate)) this.events.push({ type: "reload", by });
     }
-    this.switchMs = Math.max(0, this.switchMs - deltaMs);
+    survivor.switchMs = Math.max(0, survivor.switchMs - deltaMs);
 
-    if (fire && this.switchMs === 0 && this.magazine.canFire) {
-      this.magazine.consume();
-      const weapon = WEAPONS[this.weapon];
+    if (fire && survivor.switchMs === 0 && survivor.magazine.canFire) {
+      survivor.magazine.consume();
+      survivor.shieldMs = 0;
+      const weapon = WEAPONS[survivor.weapon];
       const damage =
         weapon.bulletDamage *
         (1 + perks.damage * PERKS.damage.amount) *
-        growthAt(player.level).damage *
+        growthAt(survivor.level).damage *
         (powerUps.doubleDamage > 0 ? PICKUP_RULES.damageMultiplier : 1);
       for (let i = 0; i < weapon.pellets; i++) {
-        // Bullets start at the player's center so zombies pressed against them can be hit.
+        // Bullets start at the survivor's center so zombies pressed against them can be hit.
         this.bullets.push({
-          weapon: this.weapon,
-          x: player.x,
-          y: player.y,
-          angle: player.angle + (this.random() * 2 - 1) * weapon.spreadRadians,
+          id: this.nextId++,
+          by,
+          weapon: survivor.weapon,
+          x: survivor.x,
+          y: survivor.y,
+          angle: survivor.angle + (this.random() * 2 - 1) * weapon.spreadRadians,
           speed: weapon.bulletSpeed,
           damage,
-          height: jumpHeight(player),
+          height: jumpHeight(survivor),
           lifeMs: weapon.bulletLifetimeMs,
           travelled: 0,
           targetsLeft: weapon.maxTargets,
           hitIds: []
         });
       }
-      this.events.push({ type: "shoot", weapon: this.weapon });
+      this.events.push({ type: "shoot", weapon: survivor.weapon, by });
     }
-    if (this.magazine.ammo === 0) this.reload();
+    if (survivor.magazine.ammo === 0) this.reload(survivor);
   }
 
   private updateBullets(deltaMs: number): void {
@@ -509,19 +566,27 @@ export class Simulation {
         y: bullet.y + Math.sin(bullet.angle) * step
       };
       const wall = this.cover.firstHit(bullet, end, bullet.height >= JUMP.clearHeight);
-      const hits: { zombie: Zombie; t: number }[] = [];
+      const hits: { body: Zombie | Survivor; t: number }[] = [];
       for (const zombie of this.zombies) {
         if (bullet.hitIds.includes(zombie.id)) continue;
         const t = segmentHitsCircle(bullet, end, zombie, zombie.stats.radius + BULLET_RADIUS);
-        if (t !== null && t <= (wall ?? 1)) hits.push({ zombie, t });
+        if (t !== null && t <= (wall ?? 1)) hits.push({ body: zombie, t });
+      }
+      for (const survivor of this.survivors) {
+        // A shield or a dash lets shots pass.
+        if (survivor.id === bullet.by || !survivor.isAlive || survivor.shieldMs > 0 || survivor.dashMs > 0) continue;
+        if (bullet.hitIds.includes(survivor.id)) continue;
+        const t = segmentHitsCircle(bullet, end, survivor, survivor.radius + BULLET_RADIUS);
+        if (t !== null && t <= (wall ?? 1)) hits.push({ body: survivor, t });
       }
       hits.sort((a, b) => a.t - b.t);
-      for (const { zombie, t } of hits) {
-        bullet.hitIds.push(zombie.id);
-        this.damageZombie(zombie, bullet.damage, {
-          x: bullet.x + (end.x - bullet.x) * t,
-          y: bullet.y + (end.y - bullet.y) * t
-        }, bullet.weapon);
+      for (const { body, t } of hits) {
+        bullet.hitIds.push(body.id);
+        const at = { x: bullet.x + (end.x - bullet.x) * t, y: bullet.y + (end.y - bullet.y) * t };
+        if (body instanceof Survivor) {
+          this.events.push({ type: "impact", ...at, weapon: bullet.weapon });
+          this.hurt(body, Math.max(1, Math.round(bullet.damage * ARENA.rivalDamage)), bullet.angle, bullet.by);
+        } else this.damageZombie(body, bullet.damage, at, bullet.weapon, bullet.by);
         if (--bullet.targetsLeft === 0) return false;
       }
       if (wall !== null) {
@@ -541,28 +606,28 @@ export class Simulation {
     });
   }
 
-  private damageZombie(zombie: Zombie, damage: number, at: Point, weapon?: WeaponId): void {
+  private damageZombie(zombie: Zombie, damage: number, at: Point, weapon?: WeaponId, by?: number): void {
     // An explosion may have killed it earlier in the same frame.
     if (zombie.health <= 0) return;
     zombie.health -= damage;
     if (zombie.health > 0) {
       zombie.flashMs = 70;
-      this.events.push({ type: "hit", x: at.x, y: at.y, zombie, damage, weapon });
+      this.events.push({ type: "hit", x: at.x, y: at.y, zombie, damage, weapon, by });
       return;
     }
-    this.killZombie(zombie, damage, weapon);
-    if (zombie.kind === "exploder") this.explode(zombie);
+    this.killZombie(zombie, damage, weapon, by);
+    if (zombie.kind === "exploder") this.explode(zombie, by);
     if (zombie.kind === "boss") {
       this.addPickup("health", zombie.x - 30, zombie.y);
       this.addPickup(this.random() < 0.5 ? "rapidFire" : "doubleDamage", zombie.x + 30, zombie.y);
       return;
     }
-    if (this.pickups.length < PICKUP_RULES.maxOnGround && this.random() < zombie.stats.dropChance) {
+    if (this.pickups.length < (this.mode === "arena" ? ARENA.maxPickups : PICKUP_RULES.maxOnGround) && this.random() < zombie.stats.dropChance) {
       this.addPickup(pickPickupKind(this.random()), zombie.x, zombie.y);
     }
   }
 
-  private explode(zombie: Zombie): void {
+  private explode(zombie: Zombie, by?: number): void {
     this.removeZombie(zombie);
     this.events.push({ type: "explosion", x: zombie.x, y: zombie.y });
     // Cover protects from the blast.
@@ -570,9 +635,12 @@ export class Simulation {
       Math.hypot(target.x - zombie.x, target.y - zombie.y) < EXPLODER.blastRadius + radius &&
       this.cover.isClear(zombie, target);
     for (const other of this.zombies) {
-      if (reaches(other, other.stats.radius)) this.damageZombie(other, EXPLODER.zombieDamage, other);
+      if (reaches(other, other.stats.radius)) this.damageZombie(other, EXPLODER.zombieDamage, other, undefined, by);
     }
-    if (reaches(this.player, 0)) this.hurtPlayer(EXPLODER.playerDamage, this.angleToPlayer(zombie));
+    for (const survivor of this.survivors) {
+      if (!survivor.isAlive || !reaches(survivor, 0)) continue;
+      this.hurtByZombie(survivor, EXPLODER.playerDamage, Math.atan2(survivor.y - zombie.y, survivor.x - zombie.x));
+    }
   }
 
   private removeZombie(zombie: Zombie): void {
@@ -580,56 +648,53 @@ export class Simulation {
     this.zombies = this.zombies.filter((other) => other !== zombie);
   }
 
-  private killZombie(zombie: Zombie, damage = 0, weapon?: WeaponId): void {
+  private killZombie(zombie: Zombie, damage = 0, weapon?: WeaponId, by?: number): void {
     this.removeZombie(zombie);
-    this.score.addKill(zombie.stats.points);
+    // In Endless every kill counts for the only player, also those by exploding zombies.
+    const killer = this.mode === "endless" ? this.player : this.survivors.find((survivor) => survivor.id === by);
+    this.events.push({ type: "kill", zombie, damage, weapon, by });
+    if (killer) this.credit(killer, zombie.stats.points);
     if (this.mode === "arena") this.dropOrbs(zombie);
-    this.events.push({ type: "kill", zombie, damage, weapon });
-    if (this.score.combo % COMBO.step === 0) this.events.push({ type: "combo", count: this.score.combo });
+  }
+
+  private credit(survivor: Survivor, points: number): void {
+    survivor.score.addKill(points);
+    if (survivor.score.combo % COMBO.step > 0) return;
+    this.events.push({ type: "combo", count: survivor.score.combo, by: survivor.id });
   }
 
   private updatePickups(deltaMs: number): void {
-    const { player, powerUps } = this;
-    powerUps.rapidFire = Math.max(0, powerUps.rapidFire - deltaMs);
-    powerUps.doubleDamage = Math.max(0, powerUps.doubleDamage - deltaMs);
     this.pickups = this.pickups.filter((pickup) => {
       pickup.lifeMs -= deltaMs;
       if (pickup.lifeMs <= 0) return false;
-      const reach = player.radius + PICKUP_RULES.radius;
-      if (Math.hypot(pickup.x - player.x, pickup.y - player.y) > reach) return true;
-      // Health packs stay on the ground until they are useful.
-      if (pickup.kind === "health" && player.health >= player.maxHealth) return true;
-      this.collect(pickup.kind);
+      const taker = this.survivors.find((survivor) =>
+        survivor.isAlive &&
+        Math.hypot(pickup.x - survivor.x, pickup.y - survivor.y) <= survivor.radius + PICKUP_RULES.radius &&
+        // Health packs stay on the ground until they are useful.
+        (pickup.kind !== "health" || survivor.health < survivor.maxHealth));
+      if (!taker) return true;
+      this.collect(taker, pickup.kind);
       return false;
     });
   }
 
-  /** Changes the size, health and level to match the orbs held. Losing orbs shrinks the player again. */
-  private setOrbs(orbs: number): void {
-    const { player } = this;
-    player.orbs = orbs;
-    const level = levelFor(orbs);
-    if (level === player.level) return;
-    const growth = growthAt(level);
-    // Health keeps its share of the maximum, so shrinking and growing again cannot be used to heal.
-    const maxHealth = player.maxHealth + growth.extraHealth - growthAt(player.level).extraHealth;
-    player.health = Math.max(1, Math.round((player.health * maxHealth) / player.maxHealth));
-    player.maxHealth = maxHealth;
-    player.level = level;
-    player.size = growth.size;
-    player.radius = PLAYER.radius * growth.size;
-    if (level <= this.bestLevel) return;
-    this.bestLevel = level;
-    this.heal(ARENA.levelUpHeal);
-    this.events.push({ type: "levelUp", level });
+  private setOrbs(survivor: Survivor, orbs: number): void {
+    survivor.setOrbs(orbs);
+    const { level, bestLevel, id } = survivor;
+    if (level <= bestLevel) return;
+    survivor.bestLevel = level;
+    survivor.heal(ARENA.levelUpHeal);
+    survivor.perksOwed += level - bestLevel;
+    this.offerPerk(survivor);
+    this.events.push({ type: "levelUp", level, by: id });
   }
 
   addOrb(x: number, y: number, value: number): Orb {
     const { radius, lifetimeMs, maxOnGround } = ORBS;
     const orb = {
       id: this.nextId++,
-      x: clamp(x, radius, WORLD.width - radius),
-      y: clamp(y, radius, WORLD.height - radius),
+      x: clamp(x, this.map.left + radius, this.map.right - radius),
+      y: clamp(y, this.map.top + radius, this.map.bottom - radius),
       value,
       lifeMs: lifetimeMs
     };
@@ -652,47 +717,92 @@ export class Simulation {
     }
   }
 
+  /** What a dead survivor leaves for the others. */
+  private dropPile({ orbs, radius, x, y }: Survivor): void {
+    const total = Math.max(3, Math.round(orbs * ARENA.pileShare));
+    const count = Math.min(ARENA.pilePieces, total);
+    for (let i = 0; i < count; i++) {
+      // Spreads evenly over a disc.
+      const distance = (radius + 20 + count * 2.5) * Math.sqrt((i + 0.5) / count);
+      const angle = i * 2.4;
+      const value = Math.floor(((i + 1) * total) / count) - Math.floor((i * total) / count);
+      this.addOrb(x + Math.cos(angle) * distance, y + Math.sin(angle) * distance, value);
+    }
+  }
+
   private updateOrbs(deltaMs: number): void {
-    const { player } = this;
-    let collected = 0;
+    if (this.orbs.length === 0) return;
+    const collected = new Map<Survivor, number>();
     this.orbs = this.orbs.filter((orb) => {
       orb.lifeMs -= deltaMs;
       if (orb.lifeMs <= 0) return false;
-      const touching = player.radius + ORBS.radius;
-      const distance = Math.hypot(player.x - orb.x, player.y - orb.y);
-      if (distance > touching + ORBS.pullDistance) return true;
+      // The closest survivor gets it, measured from their edge.
+      let taker: Survivor | null = null;
+      let gap: number = ORBS.pullDistance;
+      for (const survivor of this.survivors) {
+        if (!survivor.isAlive) continue;
+        const space = Math.hypot(survivor.x - orb.x, survivor.y - orb.y) - survivor.radius - ORBS.radius;
+        if (space <= gap) [taker, gap] = [survivor, space];
+      }
+      if (!taker) return true;
       const step = (ORBS.pullSpeed * deltaMs) / 1000;
-      if (distance - step <= touching) {
-        collected += orb.value;
+      if (gap <= step) {
+        collected.set(taker, (collected.get(taker) ?? 0) + orb.value);
         return false;
       }
-      orb.x += ((player.x - orb.x) / distance) * step;
-      orb.y += ((player.y - orb.y) / distance) * step;
+      const angle = Math.atan2(taker.y - orb.y, taker.x - orb.x);
+      orb.x += Math.cos(angle) * step;
+      orb.y += Math.sin(angle) * step;
       return true;
     });
-    if (collected === 0) return;
-    this.events.push({ type: "orb" });
-    this.setOrbs(player.orbs + collected);
+    for (const [survivor, value] of collected) {
+      this.events.push({ type: "orb", by: survivor.id });
+      this.setOrbs(survivor, survivor.orbs + value);
+    }
   }
 
-  private collect(kind: PickupKind): void {
-    this.events.push({ type: "pickup", kind });
-    if (kind === "health") this.heal(PICKUP_RULES.healAmount);
+  private collect(survivor: Survivor, kind: PickupKind): void {
+    const { id: by } = survivor;
+    this.events.push({ type: "pickup", kind, by });
+    if (kind === "health") survivor.heal(PICKUP_RULES.healAmount);
     else if (kind === "nuke") {
+      const isFar = ({ x, y }: Point) =>
+        this.mode === "arena" && Math.hypot(x - survivor.x, y - survivor.y) > ARENA.nukeRadius;
       for (const zombie of this.zombies) {
-        if (zombie.kind === "boss") this.damageZombie(zombie, BOSS.nukeDamage, zombie);
-        else this.killZombie(zombie);
+        if (isFar(zombie)) continue;
+        if (zombie.kind === "boss") this.damageZombie(zombie, BOSS.nukeDamage, zombie, undefined, by);
+        else this.killZombie(zombie, 0, undefined, by);
       }
-    } else this.powerUps[kind] = PICKUP_RULES.powerUpMs;
+    } else survivor.powerUps[kind] = PICKUP_RULES.powerUpMs;
+  }
+
+  private nearestSurvivor(from: Point): Survivor | null {
+    let nearest: Survivor | null = null;
+    let best = Infinity;
+    for (const survivor of this.survivors) {
+      if (!survivor.isAlive) continue;
+      const distance = Math.hypot(survivor.x - from.x, survivor.y - from.y);
+      if (distance < best) [nearest, best] = [survivor, distance];
+    }
+    return nearest;
   }
 
   private updateZombies(deltaMs: number): void {
-    const { player } = this;
-    this.field.setTarget({ x: player.x, y: player.y });
-    if (this.boss) this.bossField.setTarget({ x: player.x, y: player.y });
+    const alive = this.survivors.filter((survivor) => survivor.isAlive);
+    // With many targets one moves to a new cell almost every frame, so find new paths only now and then.
+    this.fieldMs -= deltaMs;
+    if (alive.length === 1 || this.fieldMs <= 0) {
+      this.fieldMs = 160;
+      this.field.setTargets(alive);
+      if (this.boss) this.bossField.setTargets(alive);
+    }
     for (const zombie of this.zombies) {
       if (zombie.health <= 0) continue;
       zombie.flashMs = Math.max(0, zombie.flashMs - deltaMs);
+      // Keeps its target through an attack.
+      const isBusy = zombie.windupMs > 0 || zombie.swingMs > 0 || zombie.chargeMs > 0;
+      if (!isBusy || !zombie.target?.isAlive) zombie.target = this.nearestSurvivor(zombie);
+      if (!zombie.target) continue;
       if (!this.swing(zombie, deltaMs) && !this.act(zombie, deltaMs)) this.chase(zombie, deltaMs);
       if (this.isOver) return;
     }
@@ -701,9 +811,9 @@ export class Simulation {
 
   /** Whether the zombie could hit the player from where it stands. */
   private canReach(zombie: Zombie, reach: number): boolean {
-    const touching = zombie.stats.radius + this.player.radius;
-    const distance = this.distanceToPlayer(zombie);
-    return distance <= touching || (distance <= touching + reach && this.cover.isClear(zombie, this.player));
+    const touching = zombie.stats.radius + zombie.target!.radius;
+    const distance = this.distanceToTarget(zombie);
+    return distance <= touching || (distance <= touching + reach && this.cover.isClear(zombie, zombie.target!));
   }
 
   /** Swings at a player in reach. Returns true while the zombie is busy with it. */
@@ -717,7 +827,7 @@ export class Simulation {
       if (busy || zombie.restMs > 0 || (zombie.kind === "boss" && zombie.attackMs === 0)) return false;
       if (!this.canReach(zombie, melee.reach * 0.4)) return false;
       zombie.swingMs = melee.hitMs + melee.recoverMs;
-      this.events.push({ type: "swing" });
+      this.events.push({ type: "swing", x: zombie.x, y: zombie.y });
     }
     if (zombie.kind === "boss") zombie.attackMs = Math.max(0, zombie.attackMs - deltaMs);
     const wasRaised = zombie.swingMs > melee.recoverMs;
@@ -725,8 +835,8 @@ export class Simulation {
     if (wasRaised) {
       // Steps after the player until the hit lands.
       this.chase(zombie, deltaMs * SWING_STEP);
-      zombie.angle = this.angleToPlayer(zombie);
-      if (zombie.swingMs <= melee.recoverMs && this.canReach(zombie, melee.reach)) this.hurtPlayer(damage, zombie.angle);
+      zombie.angle = this.angleToTarget(zombie);
+      if (zombie.swingMs <= melee.recoverMs && this.canReach(zombie, melee.reach)) this.hurtByZombie(zombie.target!, damage, zombie.angle);
     }
     if (zombie.swingMs === 0) zombie.restMs = melee.cooldownMs;
     return true;
@@ -734,16 +844,16 @@ export class Simulation {
 
   /** Walks towards the player, around any cover in the way. */
   private chase(zombie: Zombie, deltaMs: number): void {
-    const { player } = this;
+    const target = zombie.target!;
     const { radius } = zombie.stats;
-    const distance = Math.hypot(player.x - zombie.x, player.y - zombie.y);
+    const distance = this.distanceToTarget(zombie);
     // Stop once touching, so zombies surround the player instead of standing on them.
-    const reach = (radius + player.radius) * 0.8;
+    const reach = (radius + target.radius) * 0.8;
     if (distance <= reach) {
-      zombie.angle = this.angleToPlayer(zombie);
+      zombie.angle = this.angleToTarget(zombie);
       return;
     }
-    const goal = (zombie.kind === "boss" ? this.bossField : this.field).next(zombie, radius);
+    const goal = (zombie.kind === "boss" ? this.bossField : this.field).next(zombie, radius, target);
     const dx = goal.x - zombie.x;
     const dy = goal.y - zombie.y;
     const length = Math.hypot(dx, dy);
@@ -762,12 +872,13 @@ export class Simulation {
     return false;
   }
 
-  private distanceToPlayer(zombie: Zombie): number {
-    return Math.hypot(this.player.x - zombie.x, this.player.y - zombie.y);
+  private distanceToTarget(zombie: Zombie): number {
+    return Math.hypot(zombie.target!.x - zombie.x, zombie.target!.y - zombie.y);
   }
 
-  private angleToPlayer(zombie: Zombie): number {
-    return Math.atan2(this.player.y - zombie.y, this.player.x - zombie.x);
+  private angleToTarget(zombie: Zombie): number {
+    const { target } = zombie;
+    return target ? Math.atan2(target.y - zombie.y, target.x - zombie.x) : zombie.angle;
   }
 
   /** Counts down the warning. Returns true on the frame it ends. */
@@ -779,17 +890,17 @@ export class Simulation {
   private actSpitter(zombie: Zombie, deltaMs: number): boolean {
     zombie.attackMs = Math.max(0, zombie.attackMs - deltaMs);
     if (zombie.windupMs > 0) {
-      zombie.angle = this.angleToPlayer(zombie);
+      zombie.angle = this.angleToTarget(zombie);
       if (this.windupEnds(zombie, deltaMs)) {
         this.spit(zombie, zombie.angle);
         zombie.attackMs = SPITTER.cooldownMs;
       }
       return true;
     }
-    if (this.distanceToPlayer(zombie) > SPITTER.range) return false;
-    if (!this.cover.isClear(zombie, this.player, SPIT.radius)) return false;
+    if (this.distanceToTarget(zombie) > SPITTER.range) return false;
+    if (!this.cover.isClear(zombie, zombie.target!, SPIT.radius)) return false;
     // Keeps its distance and waits for the next shot.
-    zombie.angle = this.angleToPlayer(zombie);
+    zombie.angle = this.angleToTarget(zombie);
     if (zombie.attackMs === 0) zombie.windupMs = SPITTER.windupMs;
     return true;
   }
@@ -799,8 +910,8 @@ export class Simulation {
       if (this.windupEnds(zombie, deltaMs)) this.explode(zombie);
       return true;
     }
-    if (this.distanceToPlayer(zombie) > EXPLODER.triggerDistance) return false;
-    if (!this.cover.isClear(zombie, this.player)) return false;
+    if (this.distanceToTarget(zombie) > EXPLODER.triggerDistance) return false;
+    if (!this.cover.isClear(zombie, zombie.target!)) return false;
     zombie.windupMs = EXPLODER.fuseMs;
     return true;
   }
@@ -816,9 +927,14 @@ export class Simulation {
       boss.x += Math.cos(boss.angle) * step;
       boss.y += Math.sin(boss.angle) * step;
       boss.chargeMs = Math.max(0, boss.chargeMs - deltaMs);
-      if (this.distanceToPlayer(boss) < radius + this.player.radius) this.hurtPlayer(boss.stats.damage, boss.angle);
+      for (const survivor of this.survivors) {
+        const reach = radius + survivor.radius;
+        if (!survivor.isAlive || Math.hypot(survivor.x - boss.x, survivor.y - boss.y) >= reach) continue;
+        this.hurtByZombie(survivor, boss.stats.damage, boss.angle);
+      }
       const atEdge =
-        boss.x < radius || boss.y < radius || boss.x > WORLD.width - radius || boss.y > WORLD.height - radius;
+        boss.x < this.map.left + radius || boss.y < this.map.top + radius ||
+        boss.x > this.map.right - radius || boss.y > this.map.bottom - radius;
       if (this.cover.pushOut(boss, radius) || atEdge) {
         boss.chargeMs = 0;
         boss.stunMs = BOSS.crashStunMs;
@@ -831,7 +947,7 @@ export class Simulation {
       if (!this.windupEnds(boss, deltaMs)) return true;
       if (boss.attack === "charge") {
         boss.chargeMs = BOSS.chargeMs;
-        this.events.push({ type: "charge" });
+        this.events.push({ type: "charge", x: boss.x, y: boss.y });
       } else {
         for (let i = 0; i < BOSS.volleySize; i++) {
           this.spit(boss, boss.angle + (i / (BOSS.volleySize - 1) - 0.5) * BOSS.volleySpread);
@@ -842,30 +958,30 @@ export class Simulation {
       return true;
     }
     boss.attackMs = Math.max(0, boss.attackMs - deltaMs);
-    if (boss.attackMs > 0 || this.distanceToPlayer(boss) > BOSS.attackRange) return false;
-    if (!this.cover.isClear(boss, this.player, SPIT.radius)) return false;
-    boss.angle = this.angleToPlayer(boss);
+    if (boss.attackMs > 0 || this.distanceToTarget(boss) > BOSS.attackRange) return false;
+    if (!this.cover.isClear(boss, boss.target!, SPIT.radius)) return false;
+    boss.angle = this.angleToTarget(boss);
     boss.windupMs = BOSS.windupMs;
     return true;
   }
 
   private spit(from: Zombie, angle: number): void {
     this.spits.push({ x: from.x, y: from.y, angle, lifeMs: SPIT.lifetimeMs });
-    this.events.push({ type: "spit" });
+    this.events.push({ type: "spit", x: from.x, y: from.y });
   }
 
   private updateSpits(deltaMs: number): void {
-    const { player } = this;
     const step = (SPIT.speed * deltaMs) / 1000;
     this.spits = this.spits.filter((spit) => {
       if (this.isOver) return true;
       const end = { x: spit.x + Math.cos(spit.angle) * step, y: spit.y + Math.sin(spit.angle) * step };
       const wall = this.cover.firstHit(spit, end);
-      const t = segmentHitsCircle(spit, end, player, player.radius + SPIT.radius);
-      // Dashing goes through it, and it flies under a jump.
-      const avoided = player.dashMs > 0 || jumpHeight(player) >= JUMP.clearHeight;
-      if (t !== null && t <= (wall ?? 1) && !avoided) {
-        this.hurtPlayer(SPIT.damage, spit.angle);
+      for (const survivor of this.survivors) {
+        // Dashing goes through it, and it flies under a jump.
+        if (!survivor.isAlive || survivor.dashMs > 0 || jumpHeight(survivor) >= JUMP.clearHeight) continue;
+        const t = segmentHitsCircle(spit, end, survivor, survivor.radius + SPIT.radius);
+        if (t === null || t > (wall ?? 1)) continue;
+        this.hurtByZombie(survivor, SPIT.damage, spit.angle);
         return false;
       }
       if (wall !== null) return false;
@@ -877,7 +993,7 @@ export class Simulation {
 
   /** Pushes overlapping zombies apart. */
   private separateZombies(): void {
-    const { zombies } = this;
+    const { zombies, map } = this;
     for (let i = 0; i < zombies.length; i++) {
       for (let j = i + 1; j < zombies.length; j++) {
         const a = zombies[i];
@@ -901,22 +1017,62 @@ export class Simulation {
     }
     for (const zombie of zombies) {
       const { radius } = zombie.stats;
-      zombie.x = clamp(zombie.x, radius, WORLD.width - radius);
-      zombie.y = clamp(zombie.y, radius, WORLD.height - radius);
+      zombie.x = clamp(zombie.x, map.left + radius, map.right - radius);
+      zombie.y = clamp(zombie.y, map.top + radius, map.bottom - radius);
       this.cover.pushOut(zombie, radius);
     }
   }
 
-  private hurtPlayer(damage: number, angle: number): void {
-    const { player } = this;
-    if (player.invulnerableMs > 0 || player.dashMs > 0) return;
-    player.health = Math.max(0, player.health - damage);
-    player.invulnerableMs = PLAYER.invulnerabilityMs;
-    this.events.push({ type: "hurt", x: player.x, y: player.y, angle });
-    if (player.health === 0) {
+  /** Being hit by a zombie gives a moment of safety, so a crowd cannot kill in one blow. */
+  private hurtByZombie(survivor: Survivor, damage: number, angle: number): void {
+    if (survivor.invulnerableMs > 0 || survivor.dashMs > 0) return;
+    survivor.invulnerableMs = PLAYER.invulnerabilityMs;
+    this.hurt(survivor, damage, angle);
+  }
+
+  private hurt(survivor: Survivor, damage: number, angle: number, byId = 0): void {
+    if (!survivor.isAlive) return;
+    survivor.health = Math.max(0, survivor.health - damage);
+    if (byId > 0) survivor.lastHitBy = byId;
+    const { x, y, id: by, name } = survivor;
+    this.events.push({ type: "hurt", x, y, angle, damage, by });
+    if (survivor.isAlive) return;
+    if (this.mode === "endless") {
       this.isOver = true;
-      this.events.push({ type: "gameOver", isRecord: this.score.finish() });
+      this.events.push({ type: "gameOver", isRecord: survivor.score.finish() });
+      return;
     }
+    const killer = this.survivors.find((other) => other.id === byId);
+    if (killer) this.credit(killer, ARENA.rivalPoints + ARENA.rivalPointsPerLevel * survivor.level);
+    this.events.push({ type: "died", x, y, by, name, killer: killer?.name ?? "", killerId: killer?.id ?? 0 });
+    this.dropPile(survivor);
+    survivor.respawnMs = ARENA.botRespawnMs;
+  }
+
+  /** Arena: zombies never stop coming, and are tougher around survivors of a high level. */
+  private updateHorde(deltaMs: number): void {
+    this.bossMs -= deltaMs;
+    this.untilSpawnMs -= deltaMs;
+    if (this.untilSpawnMs > 0) return;
+    this.untilSpawnMs += ARENA.spawnIntervalMs;
+    const alive = this.survivors.filter((survivor) => survivor.isAlive);
+    if (alive.length === 0) return;
+    const wantsBoss = this.bossMs <= 0 && !this.boss;
+    if (!wantsBoss && this.zombies.length >= ARENA.maxZombies) return;
+    const near = alive[Math.floor(this.random() * alive.length)];
+    const wave = 1 + Math.floor((near.level - 1) * ARENA.wavePerLevel);
+    const position = this.findSpawn(near);
+    if (!position) return;
+    if (wantsBoss) {
+      this.bossMs = ARENA.bossEveryMs;
+      this.events.push({ type: "bossArrived" });
+    }
+    this.addZombie(wantsBoss ? "boss" : pickZombieKind(wave, this.random()), position.x, position.y, getDifficulty(wave));
+  }
+
+  private findSpawn(near: Point): Point | null {
+    return findSpawnPosition(near, this.isVisible, this.random, (point) =>
+      this.cover.overlaps(point, ZOMBIES.boss.radius), this.map);
   }
 
   private updateSpawning(deltaMs: number): void {
@@ -924,9 +1080,7 @@ export class Simulation {
     if (this.isOver || this.untilSpawnMs > 0) return;
     this.untilSpawnMs = this.difficulty.spawnIntervalMs;
     if (this.zombies.length >= this.difficulty.maxAlive) return;
-    const position = findSpawnPosition(this.player, this.isVisible, this.random, (point) =>
-      this.cover.overlaps(point, ZOMBIES.boss.radius)
-    );
+    const position = this.findSpawn(this.player);
     if (!position) return;
     if (this.bossPending) {
       this.bossPending = false;

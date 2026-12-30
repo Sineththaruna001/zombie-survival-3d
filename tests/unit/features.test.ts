@@ -219,7 +219,7 @@ describe("jump", () => {
 describe("perks", () => {
   /** Offers a perk directly, whatever the random choice would be. */
   const take = (sim: Simulation, id: PerkId) => {
-    sim.perkChoices = [id];
+    sim.player.perkChoices = [id];
     expect(sim.choosePerk(id)).toBe(true);
   };
 
