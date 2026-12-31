@@ -38,6 +38,17 @@ Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look differ
 | P or Esc | Pause (an online game goes on) |
 | M / N | All sound on/off / music on/off |
 
+Phones and tablets show their own controls. They work held either way, but sideways shows more of the map.
+
+| Touch | Action |
+|---|---|
+| Left thumb | Move |
+| Right thumb | Aim and shoot |
+| Dash / Jump buttons | Dash / jump |
+| Tap a gun | Switch to it, or reload the one in use |
+| Tap an upgrade | Choose it |
+| II | Pause |
+
 ## Weapons, pickups and upgrades
 
 - **Weapons:** Space Gun (energy rings), Ice Gun (a spread of ice), Stylized Gun (fast laser bolts)

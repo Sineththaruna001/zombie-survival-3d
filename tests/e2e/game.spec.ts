@@ -537,3 +537,139 @@ test("a missing game server is explained", async ({ page }) => {
   const list = errors.get(page)!;
   errors.set(page, list.filter((text) => !text.includes("WebSocket")));
 });
+
+test("a computer shows no phone controls", async ({ page }) => {
+  await startGame(page);
+  for (const id of ["#move-zone", "#aim-zone", "#dash-button", "#jump-button", "#pause-button"]) {
+    await expect(page.locator(id)).toBeHidden();
+  }
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  /** Sends real touches. Lists every finger on the screen, but for touchEnd the lifted ones (none means all). */
+  async function fingers(page: Page) {
+    const client = await page.context().newCDPSession(page);
+    return (type: "touchStart" | "touchMove" | "touchEnd", ...points: [id: number, x: number, y: number][]) =>
+      client.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+  }
+
+  async function centre(page: Page, selector: string): Promise<[number, number]> {
+    const box = (await page.locator(selector).boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  }
+
+  async function startOnPhone(page: Page) {
+    await page.getByRole("button", { name: "Endless" }).tap();
+    await page.getByRole("button", { name: "Play", exact: true }).tap();
+    await expect(page.locator("#dash-button")).toBeVisible();
+    await page.evaluate(() => ((window as any).__app.sim.untilSpawnMs = Infinity));
+  }
+
+  test("two thumbs move and shoot at once, with dash and jump buttons", async ({ page }) => {
+    await expect(page.getByText("Left thumb")).toBeVisible();
+    await expect(page.getByText("WASD")).toBeHidden();
+    await startOnPhone(page);
+    const touch = await fingers(page);
+    const before = await state(page);
+
+    // The left thumb goes right. The right thumb rests, which must not shoot.
+    await touch("touchStart", [1, 100, 250]);
+    await touch("touchMove", [1, 150, 250]);
+    await touch("touchStart", [1, 150, 250], [2, 640, 250]);
+    await expect.poll(async () => (await state(page)).x).toBeGreaterThan(before.x + 30);
+    const walking = await state(page);
+    expect(walking.y).toBeCloseTo(before.y);
+    expect(walking.angle).toBeCloseTo(0);
+    expect(walking.ammo).toBe(24);
+
+    // The right thumb goes up: aim up and shoot, still walking right.
+    await touch("touchMove", [1, 150, 250], [2, 640, 200]);
+    await expect.poll(async () => (await state(page)).ammo).toBeLessThan(23);
+    expect((await state(page)).angle).toBeCloseTo(-Math.PI / 2);
+    expect((await state(page)).x).toBeGreaterThan(walking.x);
+
+    // Lifting the right thumb stops the shots. It can then press the buttons while the left one still moves.
+    await touch("touchEnd", [2, 640, 200]);
+    const player = () =>
+      page.evaluate(() => {
+        const { dashCooldownMs, dashX, jumpCooldownMs } = (window as any).__app.sim.player;
+        return { dashed: dashCooldownMs > 0, dashX: dashX as number, jumped: jumpCooldownMs > 0 };
+      });
+    await touch("touchStart", [1, 150, 250], [3, ...(await centre(page, "#dash-button"))]);
+    await expect.poll(player).toMatchObject({ dashed: true, dashX: 1 });
+    await touch("touchEnd", [3, 0, 0]);
+    await touch("touchStart", [1, 150, 250], [4, ...(await centre(page, "#jump-button"))]);
+    await expect.poll(async () => (await player()).jumped).toBe(true);
+    await touch("touchEnd", [4, 0, 0]);
+    await touch("touchStart", [1, 150, 250], [5, ...(await centre(page, "#weapons > :nth-child(2)"))]);
+    await expect(page.locator("#weapons .active")).toContainText("Ice Gun");
+    await touch("touchEnd");
+
+    // The dash itself may still be going.
+    await expect.poll(() => page.evaluate(() => (window as any).__app.sim.player.dashMs)).toBe(0);
+    const stopped = await state(page);
+    await page.waitForTimeout(200);
+    const later = await state(page);
+    expect([later.x, later.ammo]).toEqual([stopped.x, stopped.ammo]);
+  });
+
+  test("tapping reloads, takes upgrades and pauses", async ({ page }) => {
+    await startOnPhone(page);
+    await page.evaluate(() => ((window as any).__app.sim.magazine.ammo = 5));
+    await page.locator("#weapons .active").tap();
+    await expect(page.locator("#ammo")).toHaveText("Reloading...");
+    await expect.poll(async () => (await state(page)).ammo).toBe(24);
+
+    await page.locator("#pause-button").tap();
+    expect((await state(page)).state).toBe("paused");
+    await page.getByRole("button", { name: "Main menu" }).tap();
+    await page.locator("#modes").getByRole("button", { name: /^Arena/ }).tap();
+    await page.getByRole("button", { name: "Play", exact: true }).tap();
+    await expect(page.locator("#hud")).toBeVisible();
+    await page.evaluate(() => {
+      const { sim } = (window as any).__app;
+      sim.survivors = [sim.player];
+      sim.zombies = [];
+      sim.untilSpawnMs = Infinity;
+      sim.setOrbs(sim.player, 12);
+    });
+    await page.locator("#upgrades button").first().tap();
+    const ranks = await page.evaluate(() =>
+      Object.values<number>((window as any).__app.sim.perks).reduce((sum, rank) => sum + rank, 0));
+    expect(ranks).toBe(1);
+  });
+
+  for (const [width, height] of [[844, 390], [667, 375], [740, 320], [390, 844], [360, 640]]) {
+    test(`the controls do not cover each other at ${width} x ${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.locator("#modes").getByRole("button", { name: /^Arena/ }).tap();
+      await page.getByRole("button", { name: "Play", exact: true }).tap();
+      await page.evaluate(() => {
+        const { sim } = (window as any).__app;
+        sim.player.health = sim.player.maxHealth = 1e6;
+        sim.setOrbs(sim.player, 12);
+      });
+      await expect(page.locator("#upgrades button")).toHaveCount(3);
+      const overlaps = await page.evaluate(() => {
+        const names = ["#move-zone .stick", "#aim-zone .stick", "#dash-button", "#jump-button", "#pause-button", "#map", "#board", "#weapons", "#timer", "#growth", "#ammo"];
+        const parts = names.map((name) => ({ name, element: document.querySelector(name)! }));
+        document.querySelectorAll("#upgrades button").forEach((element, i) => parts.push({ name: `upgrade ${i}`, element }));
+        const boxes = parts.map(({ name, element }) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          // Text blocks are wider than their text.
+          const { left, right, top, bottom } = (["#timer", "#ammo"].includes(name) ? range : element).getBoundingClientRect();
+          return { name, left, right, top, bottom };
+        });
+        const found = boxes.filter((a) => a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight).map(({ name }) => `${name} is outside`);
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+          if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) found.push(`${a.name} and ${b.name}`);
+        }));
+        return found;
+      });
+      expect(overlaps).toEqual([]);
+    });
+  }
+});

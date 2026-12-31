@@ -15,7 +15,12 @@ body {
   background: #101810;
   color: #eef3ec;
   font-family: Arial, sans-serif;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 #game {
@@ -295,6 +300,7 @@ body {
   background: rgb(0 0 0 / 0.7);
   color: #fff;
   font: bold 17px Arial, sans-serif;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -630,5 +636,317 @@ button:disabled {
 
   #boss {
     top: 150px;
+  }
+}
+
+/* Phones and tablets. TouchControls.ts sets the "touch" class. */
+#touch,
+.touches {
+  display: none;
+}
+
+.touch #touch {
+  display: contents;
+}
+
+.touch .touches {
+  display: grid;
+}
+
+.touch .keys,
+.touch .key {
+  display: none;
+}
+
+.zone {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#move-zone {
+  left: 0;
+}
+
+#aim-zone {
+  right: 0;
+}
+
+.stick {
+  position: absolute;
+  bottom: 24px;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  border: 2px solid rgb(255 255 255 / 0.35);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.25);
+  opacity: 0.7;
+}
+
+#move-zone .stick {
+  left: 26px;
+}
+
+#aim-zone .stick {
+  right: 26px;
+}
+
+.knob {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.55);
+}
+
+#aim-zone .knob {
+  background: rgb(255 110 85 / 0.75);
+}
+
+.held .stick {
+  opacity: 1;
+}
+
+.round,
+#pause-button {
+  position: fixed;
+  min-width: 0;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 0.35);
+  background: rgb(0 0 0 / 0.5);
+  font-size: 14px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.round {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+}
+
+.round:active,
+#pause-button:active {
+  background: rgb(255 255 255 / 0.35);
+}
+
+#dash-button {
+  right: 146px;
+  bottom: 74px;
+}
+
+#jump-button {
+  right: 84px;
+  bottom: 144px;
+}
+
+#pause-button {
+  top: 10px;
+  left: calc(50% + 62px);
+  width: 40px;
+  height: 40px;
+}
+
+.touch #hud {
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.touch #timer {
+  font-size: 20px;
+}
+
+.touch .corner {
+  gap: 4px;
+}
+
+.touch .health,
+.touch .dash,
+.touch #growth {
+  width: min(170px, 100%);
+}
+
+.touch #board {
+  width: 136px;
+  margin-top: 2px;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+/* Only the best three and the player, to leave room for the thumb. */
+.touch #board li:nth-child(n + 4):not(.me) {
+  display: none;
+}
+
+.touch #map {
+  top: 10px;
+  right: auto;
+  bottom: auto;
+  left: 194px;
+  width: 104px;
+  height: 78px;
+}
+
+.touch #news {
+  top: 112px;
+  bottom: auto;
+  left: 14px;
+  font-size: 11px;
+}
+
+.touch #weapons {
+  bottom: 8px;
+}
+
+.touch #weapons > div {
+  width: 74px;
+  padding: 5px 2px;
+  font-size: 11px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch #upgrades {
+  right: 212px;
+  bottom: 66px;
+  left: 146px;
+  justify-content: center;
+  transform: none;
+}
+
+.touch #upgrades button {
+  flex: 0 1 150px;
+  font-size: 12px;
+  touch-action: none;
+}
+
+.touch #upgrades span:last-child {
+  font-size: 11px;
+}
+
+.touch #power-ups {
+  top: 56px;
+  font-size: 13px;
+}
+
+.touch #boss {
+  top: 90px;
+  width: min(230px, 60vw);
+  font-size: 12px;
+}
+
+.touch #toast {
+  top: 36%;
+  font-size: 22px;
+}
+
+/* Held upright there is room above the thumbs, but little at the sides. */
+@media (orientation: portrait) {
+  .touch .stick {
+    bottom: 84px;
+  }
+
+  .touch #dash-button {
+    bottom: 134px;
+  }
+
+  .touch #jump-button {
+    bottom: 204px;
+  }
+
+  .touch #weapons > div {
+    width: min(22vw, 122px);
+  }
+
+  .touch #upgrades {
+    right: 10px;
+    bottom: 280px;
+    left: 10px;
+  }
+
+  .touch #pause-button {
+    top: 62px;
+    left: calc(50% - 20px);
+  }
+
+  .touch #map {
+    top: 104px;
+    left: 14px;
+  }
+
+  .touch #news {
+    top: 192px;
+  }
+
+  .touch #power-ups {
+    top: 166px;
+  }
+
+  .touch #boss {
+    top: 190px;
+  }
+}
+
+/* A phone held sideways. */
+@media (max-height: 480px) {
+  .screen {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  h1 {
+    font-size: 34px;
+  }
+
+  h2,
+  #characters h2 {
+    font-size: 26px;
+  }
+
+  .subtitle {
+    font-size: 17px;
+  }
+
+  .big {
+    font-size: 24px;
+  }
+
+  button {
+    padding: 9px 20px;
+    font-size: 16px;
+  }
+
+  #modes button {
+    width: 200px;
+  }
+
+  #modes span:last-child {
+    font-size: 12px;
+  }
+
+  .bottom {
+    gap: 8px;
+  }
+
+  #character-list button {
+    width: 76px;
+    padding: 3px 3px 5px;
+    font-size: 13px;
+  }
+
+  #perk-list button {
+    gap: 6px;
+    width: 200px;
+    padding: 14px 10px;
+  }
+}
+
+@media (max-height: 340px) {
+  .touch #best {
+    display: none;
   }
 }

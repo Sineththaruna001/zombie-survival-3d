@@ -16,6 +16,13 @@
     <div id="blast"></div>
 
     <div id="hud" hidden>
+      <div id="touch">
+        <div id="move-zone" class="zone"><div class="stick"><div class="knob"></div></div></div>
+        <div id="aim-zone" class="zone"><div class="stick"><div class="knob"></div></div></div>
+        <button id="dash-button" class="round" data-action="dash" tabindex="-1">Dash</button>
+        <button id="jump-button" class="round" data-action="jump" tabindex="-1">Jump</button>
+        <button id="pause-button" data-action="pause" tabindex="-1" aria-label="Pause">II</button>
+      </div>
       <div class="corner">
         <div class="health">
           <div id="health-bar"></div>
@@ -30,7 +37,7 @@
           <span id="growth-text"></span>
         </div>
         <div id="ammo"></div>
-        <div id="muted" hidden>Muted (M)</div>
+        <div id="muted" hidden>Muted<span class="key"> (M)</span></div>
       </div>
       <div class="middle">
         <div id="timer"></div>
@@ -68,7 +75,7 @@
         <button data-action="mode" data-value="online"><span>Online</span><span>Arena with other people</span></button>
       </div>
       <p id="menu-best" class="record"></p>
-      <dl>
+      <dl class="keys">
         <dt>WASD / arrows</dt><dd>Move</dd>
         <dt>Mouse</dt><dd>Aim</dd>
         <dt>Left click</dt><dd>Shoot (hold)</dd>
@@ -79,6 +86,11 @@
         <dt>Q / E / F</dt><dd>Choose an upgrade in Arena</dd>
         <dt>P / Esc</dt><dd>Pause</dd>
         <dt>M / N</dt><dd>Sound / music</dd>
+      </dl>
+      <dl class="touches">
+        <dt>Left thumb</dt><dd>Move</dd>
+        <dt>Right thumb</dt><dd>Aim and shoot</dd>
+        <dt>Tap a gun</dt><dd>Switch, or reload the one in use</dd>
       </dl>
       <div class="row">
         <button id="sound" class="quiet" data-action="sound"></button>

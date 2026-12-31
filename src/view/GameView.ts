@@ -335,7 +335,9 @@ export class GameView {
 
   private resize(): void {
     const { innerWidth: width, innerHeight: height } = window;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Phones have very sharp screens but slower graphics.
+    const sharpest = window.matchMedia("(pointer: coarse)").matches ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, sharpest));
     this.renderer.setSize(width, height);
     this.numbers.resize(width, height, this.renderer.getPixelRatio());
     this.camera.aspect = width / Math.max(1, height);

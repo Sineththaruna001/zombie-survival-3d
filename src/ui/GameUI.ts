@@ -15,6 +15,14 @@ function find<T extends HTMLElement = HTMLElement>(id: string): T {
   return element as T;
 }
 
+/** The part of a label that names a key. Hidden on phones. */
+function keyHint(text: string): HTMLElement {
+  const hint = document.createElement("span");
+  hint.className = "key";
+  hint.textContent = text;
+  return hint;
+}
+
 /** Connects the HTML menus and HUD in index.html to the game. */
 export class GameUI {
   private readonly screens = {
@@ -49,8 +57,10 @@ export class GameUI {
   private readonly bossBar = find("boss-bar");
   private readonly slots = WEAPON_ORDER.map((id, i) => {
     const slot = document.createElement("div");
+    slot.dataset.action = "weapon";
+    slot.dataset.value = id;
     const name = document.createElement("span");
-    name.textContent = `${i + 1} ${WEAPONS[id].name}`;
+    name.append(keyHint(`${i + 1} `), WEAPONS[id].name);
     const ammo = document.createElement("span");
     slot.append(name, ammo);
     find("weapons").append(slot);
@@ -66,6 +76,12 @@ export class GameUI {
       // Space must jump, not press the button again.
       if (button?.dataset.action === "upgrade") button.blur();
       if (button?.dataset.action) onAction(button.dataset.action, button.dataset.value);
+    });
+    // In a fight the other thumb is already on the screen, and then browsers send no clicks.
+    this.hud.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "touch") return;
+      const { action, value } = (event.target as Element).closest<HTMLElement>("[data-action]")?.dataset ?? {};
+      if (action) onAction(action, value);
     });
   }
 
@@ -111,7 +127,7 @@ export class GameUI {
       picture.src = pictures[id];
       picture.alt = "";
       const name = document.createElement("span");
-      name.textContent = `${i + 1}. ${CHARACTERS[id].name}`;
+      name.append(keyHint(`${i + 1}. `), CHARACTERS[id].name);
       card.append(picture, name);
       return card;
     });
@@ -152,12 +168,13 @@ export class GameUI {
       button.dataset.action = "perk";
       button.dataset.value = id;
       button.disabled = true;
-      const lines = [`${i + 1}. ${name}`, description, `Rank ${perks[id] + 1} of ${maxRank}`];
+      const lines = [name, description, `Rank ${perks[id] + 1} of ${maxRank}`];
       for (const line of lines) {
         const span = document.createElement("span");
         span.textContent = line;
         button.append(span);
       }
+      button.firstElementChild?.prepend(keyHint(`${i + 1}. `));
       return button;
     });
     find("perk-list").replaceChildren(...buttons);
@@ -304,11 +321,12 @@ export class GameUI {
       button.dataset.action = "upgrade";
       button.dataset.value = id;
       button.tabIndex = -1;
-      for (const line of [`${"QEF"[i]}  ${PERKS[id].name}`, id === "dash" ? ARENA_DASH_PERK : PERKS[id].description]) {
+      for (const line of [PERKS[id].name, id === "dash" ? ARENA_DASH_PERK : PERKS[id].description]) {
         const span = document.createElement("span");
         span.textContent = line;
         button.append(span);
       }
+      button.firstElementChild?.prepend(keyHint(`${"QEF"[i]}  `));
       return button;
     }));
   }

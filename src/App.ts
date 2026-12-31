@@ -1,6 +1,6 @@
 import {
   ARENA, BOSS, CHARACTER_ORDER, LOW_HEALTH, PERK_CHOICES, PICKUPS, STORAGE_KEYS, WEAPON_ORDER,
-  type CharacterId, type PerkId, type PickupKind
+  type CharacterId, type PerkId, type PickupKind, type WeaponId
 } from "./config/gameConfig";
 import { Input } from "./Input";
 import { RemoteRun } from "./net/RemoteRun";
@@ -9,6 +9,7 @@ import { loadHighScore } from "./sim/ScoreSystem";
 import { Simulation, type GameEvent } from "./sim/Simulation";
 import type { Controls } from "./sim/Survivor";
 import { GameUI } from "./ui/GameUI";
+import { TouchControls } from "./ui/TouchControls";
 import { Sfx, type SoundName } from "./utils/Sfx";
 import { readStorage, writeStorage } from "./utils/storage";
 import { GameView } from "./view/GameView";
@@ -39,6 +40,7 @@ export class App {
   sim: Simulation;
   readonly view: GameView;
   private readonly input: Input;
+  private readonly touch = new TouchControls(document.getElementById("hud")!);
   private readonly sfx = new Sfx();
   private readonly ui = new GameUI((action, value) => this.act(action, value));
   private character = CHARACTER_ORDER.find((id) => id === readStorage(STORAGE_KEYS.character)) ?? CHARACTER_ORDER[0];
@@ -63,7 +65,13 @@ export class App {
 
     window.addEventListener("keydown", (event) => this.onKey(event));
     window.addEventListener("pointerdown", () => this.sfx.unlock());
+    // Phones only allow sound once the finger is lifted.
+    window.addEventListener("pointerup", () => this.sfx.unlock());
     window.addEventListener("blur", () => this.pause());
+    // Switching apps on a phone hides the page without a "blur".
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.pause();
+    });
     requestAnimationFrame(this.frame);
   }
 
@@ -88,6 +96,7 @@ export class App {
 
   private act(action: string, value?: string): void {
     this.sfx.unlock();
+    if (this.actInFight(action, value)) return;
     if (action === "sound") this.toggleSound();
     if (action === "music") this.toggleMusic();
     this.sfx.play("click");
@@ -98,6 +107,20 @@ export class App {
     else if (action === "menu") this.openMenu();
     else if (action === "perk") this.choosePerk(value as PerkId);
     else if (action === "upgrade") this.upgrade(value as PerkId);
+  }
+
+  /** The buttons on a phone's screen that stand for keys. Returns false for other actions. */
+  private actInFight(action: string, value?: string): boolean {
+    if (!["dash", "jump", "weapon", "pause"].includes(action)) return false;
+    if (this.state !== "playing") return true;
+    if (action === "dash") this.run.dash(this.moveX, this.moveY);
+    if (action === "jump") this.run.jump();
+    if (action === "pause") this.pause();
+    if (action === "weapon") {
+      if (value === this.sim.weapon) this.run.reload();
+      else this.run.selectWeapon(value as WeaponId);
+    }
+    return true;
   }
 
   private start(): void {
@@ -123,6 +146,7 @@ export class App {
 
   private play(): void {
     this.input.clear();
+    this.touch.clear();
     this.state = "playing";
     this.ui.show(null);
   }
@@ -223,7 +247,7 @@ export class App {
     if (event.code === "KeyR" && this.state === "playing") this.run.reload();
     if (this.state === "playing") {
       if (event.code === "Space") this.run.jump();
-      if (event.code === "ShiftLeft" || event.code === "ShiftRight") this.run.dash(this.input.moveX, this.input.moveY);
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") this.run.dash(this.moveX, this.moveY);
       const perk = PERK_KEYS.indexOf(event.code);
       if (perk >= 0 && this.sim.mode === "arena") this.upgrade(this.sim.perkChoices[perk]);
     }
@@ -287,14 +311,28 @@ export class App {
     this.view.render(this.sim, isFrozen ? 0 : elapsed, shot);
   };
 
+  private get moveX(): number {
+    return this.input.moveX || this.touch.move.x;
+  }
+
+  private get moveY(): number {
+    return this.input.moveY || this.touch.move.y;
+  }
+
   private controls(): Controls {
-    const { input, sim: { player } } = this;
-    if (this.state !== "playing") {
-      const aim = { x: player.x + Math.cos(player.angle) * 100, y: player.y + Math.sin(player.angle) * 100 };
-      return { moveX: 0, moveY: 0, aim, fire: false };
+    const { input, touch, moveX, moveY, sim: { player } } = this;
+    // Far away, or the step taken in this frame would turn the aim.
+    const towards = (x: number, y: number) => ({ x: player.x + x * 10_000, y: player.y + y * 10_000 });
+    const ahead = towards(Math.cos(player.angle), Math.sin(player.angle));
+    if (this.state !== "playing") return { moveX: 0, moveY: 0, aim: ahead, fire: false };
+    if (touch.isActive) {
+      // Without the right thumb, look where the player walks.
+      const fire = touch.aim.isPushed;
+      const aim = fire ? towards(touch.aim.x, touch.aim.y) : moveX || moveY ? towards(moveX, moveY) : ahead;
+      return { moveX, moveY, aim, fire };
     }
     const aim = this.view.aimPoint(input.pointerX, input.pointerY);
-    return { moveX: input.moveX, moveY: input.moveY, aim: aim ?? { x: player.x + 1, y: player.y }, fire: input.firing };
+    return { moveX, moveY, aim: aim ?? { x: player.x + 1, y: player.y }, fire: input.firing };
   }
 
   /** Each sound plays once per frame, or a nuke would be deafening. Things far away are quieter. */
