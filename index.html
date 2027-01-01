@@ -104,6 +104,8 @@
         <label id="name-row" hidden>Your name
           <input id="player-name" type="text" maxlength="14" placeholder="Survivor" autocomplete="off" spellcheck="false" />
         </label>
+        <p id="name-note" class="danger" role="alert" hidden>Please choose another name.</p>
+        <p id="invite-note" class="record" hidden>You are joining the game from your link.</p>
         <div id="character-list" role="group" aria-label="Characters"></div>
         <div class="row">
           <button class="quiet" data-action="menu">Back</button>
@@ -121,6 +123,7 @@
       <h2>Paused</h2>
       <p id="pause-note" class="record">The online game goes on without you!</p>
       <button data-action="resume">Resume</button>
+      <button class="quiet" data-action="invite" hidden>Copy invite link</button>
       <button class="quiet" data-action="menu">Main menu</button>
     </section>
 
@@ -136,6 +139,7 @@
       <p id="over-stats"></p>
       <p id="over-best"></p>
       <button data-action="start">Play again</button>
+      <button class="quiet" data-action="invite" hidden>Copy invite link</button>
       <button class="quiet" data-action="menu">Main menu</button>
     </section>
 

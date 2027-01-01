@@ -3,11 +3,14 @@ import {
   type CharacterId, type PerkId, type PickupKind, type WeaponId, type ZombieKind
 } from "../config/gameConfig";
 import type { GameEvent, Zombie } from "../sim/Simulation";
+import { isRude } from "./names";
 
 /** Raise this when messages change, so old pages are told to reload. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 export const SOCKET_PATH = "/ws";
 export const NAME_LENGTH = 14;
+/** Someone whose connection is lost keeps their place this long. */
+export const AWAY_MS = 30_000;
 /** How often the server sends the state of the game. */
 export const SNAPSHOT_MS = 50;
 
@@ -22,7 +25,8 @@ export type Action =
   | { a: "perk"; id: PerkId };
 
 export type ClientMessage =
-  | { t: "join"; version: number; name: string; character: CharacterId }
+  /** With `room` the player joins that game, and with `key` takes their old place in it again. */
+  | { t: "join"; version: number; name: string; character: CharacterId; room?: string; key?: string }
   | { t: "input"; seq: number; x: number; y: number; angle: number; fire: boolean }
   | { t: "act"; act: Action }
   | { t: "respawn"; name: string; character: CharacterId };
@@ -71,7 +75,8 @@ export interface Snapshot {
 }
 
 export type ServerMessage =
-  | { t: "welcome"; id: number }
+  /** `isBack` is true for someone who got their old place again. */
+  | { t: "welcome"; id: number; room: string; key: string; isBack: boolean }
   | { t: "refused"; reason: string }
   | { t: "who"; list: WhoRow[] }
   | Snapshot;
@@ -95,12 +100,18 @@ export function zombieFrom([id, kind, x, y, angle, health, maxHealth, windupMs, 
 
 export const weaponIndex = (id: WeaponId): number => WEAPON_ORDER.indexOf(id);
 
-/** Removes anything that could break the layout. An empty name gets a default. */
+/** The code of a game in an invite link, or undefined. */
+export function roomCode(value: unknown): string | undefined {
+  return typeof value === "string" && /^[B-Z]{6}$/.test(value) ? value : undefined;
+}
+
+/** Removes anything that could break the layout, and rude names. An empty name gets a default. */
 export function cleanName(value: unknown): string {
   const text = typeof value === "string" ? value : "";
   // Control characters, and marks that change the direction or stack on other letters.
   const plain = text.normalize("NFKC").replace(/[\p{C}\p{M}\p{Zl}\p{Zp}]/gu, "").replace(/\s+/g, " ").trim();
-  return [...plain].slice(0, NAME_LENGTH).join("").trim() || "Survivor";
+  const name = [...plain].slice(0, NAME_LENGTH).join("").trim();
+  return name && !isRude(name) ? name : "Survivor";
 }
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -116,7 +127,10 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (typeof raw !== "object" || raw === null) return null;
   const m = raw as Record<string, unknown>;
   const character = CHARACTER_ORDER.find((id) => id === m.character) ?? CHARACTER_ORDER[0];
-  if (m.t === "join") return { t: "join", version: isNumber(m.version) ? m.version : 0, name: cleanName(m.name), character };
+  if (m.t === "join") {
+    const key = typeof m.key === "string" && m.key.length <= 64 ? m.key : undefined;
+    return { t: "join", version: isNumber(m.version) ? m.version : 0, name: cleanName(m.name), character, room: roomCode(m.room), key };
+  }
   if (m.t === "respawn") return { t: "respawn", name: cleanName(m.name), character };
   const axis = (value: number) => Math.max(-1, Math.min(1, value));
   if (m.t === "input") {

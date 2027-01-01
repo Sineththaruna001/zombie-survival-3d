@@ -4,7 +4,8 @@ import {
 } from "./config/gameConfig";
 import { Input } from "./Input";
 import { RemoteRun } from "./net/RemoteRun";
-import { cleanName } from "./net/protocol";
+import { isRude } from "./net/names";
+import { cleanName, roomCode } from "./net/protocol";
 import { loadHighScore } from "./sim/ScoreSystem";
 import { Simulation, type GameEvent } from "./sim/Simulation";
 import type { Controls } from "./sim/Survivor";
@@ -47,6 +48,8 @@ export class App {
   /** The connection of an online game. */
   remote: RemoteRun | null = null;
   private mode: MenuMode = "endless";
+  /** The online game to join, from an invite link. */
+  private invite: string | undefined;
   private lastTime = 0;
   private heartbeatMs = 0;
 
@@ -61,7 +64,12 @@ export class App {
     this.ui.playerName = readStorage(STORAGE_KEYS.name) ?? "";
     this.ui.setMuted(this.sfx.muted);
     this.ui.setMusic(!this.sfx.musicOff);
+    const invite = roomCode(new URLSearchParams(window.location.search).get("game"));
     this.openMenu();
+    if (invite) {
+      this.setInvite(invite);
+      this.openCharacters("online");
+    }
 
     window.addEventListener("keydown", (event) => this.onKey(event));
     window.addEventListener("pointerdown", () => this.sfx.unlock());
@@ -94,6 +102,15 @@ export class App {
     return sim;
   }
 
+  /** Keeps the game's code in the address, so loading the page again leads back to the same game. */
+  private setInvite(code: string | undefined): void {
+    this.invite = code;
+    const url = new URL(window.location.href);
+    if (code) url.searchParams.set("game", code);
+    else url.searchParams.delete("game");
+    window.history.replaceState(null, "", url);
+  }
+
   private act(action: string, value?: string): void {
     this.sfx.unlock();
     if (this.actInFight(action, value)) return;
@@ -104,6 +121,7 @@ export class App {
     else if (action === "mode") this.openCharacters(value as MenuMode);
     else if (action === "character") this.chooseCharacter(value as CharacterId);
     else if (action === "resume") this.resume();
+    else if (action === "invite") void this.ui.copyInvite(window.location.href);
     else if (action === "menu") this.openMenu();
     else if (action === "perk") this.choosePerk(value as PerkId);
     else if (action === "upgrade") this.upgrade(value as PerkId);
@@ -124,6 +142,10 @@ export class App {
   }
 
   private start(): void {
+    if (this.mode !== "endless" && isRude(this.ui.playerName)) {
+      this.ui.refuseName();
+      return;
+    }
     const name = cleanName(this.ui.playerName);
     if (this.mode !== "endless") writeStorage(STORAGE_KEYS.name, this.ui.playerName.trim() ? name : "");
     if (this.state === "over" && this.remote) {
@@ -154,11 +176,27 @@ export class App {
   private connect(name: string): void {
     this.state = "connecting";
     this.ui.showConnection("Joining the game...", "Cancel");
-    const remote = new RemoteRun(name, this.character, {
+    const remote = new RemoteRun(name, this.character, this.invite, {
       onReady: () => {
         this.sim = remote.sim;
+        this.setInvite(remote.room);
         this.view.reset(this.sim);
         this.play();
+      },
+      onLost: () => {
+        this.state = "connecting";
+        this.ui.showConnection("Connection lost. Getting you back into the game...", "Main menu");
+      },
+      onBack: (isSame) => {
+        this.setInvite(remote.room);
+        this.view.reset(this.sim);
+        this.play();
+        if (!isSame) this.ui.announce("You were away too long, so you start again");
+        const { player } = this.sim;
+        if (player.isAlive) return;
+        // Died while away.
+        this.state = "over";
+        this.ui.showGameOver(this.sim, player.score.finish());
       },
       onEnd: (reason) => {
         this.leave();
@@ -179,7 +217,7 @@ export class App {
     if (this.state !== "playing") return;
     this.state = "paused";
     this.ui.show("pause");
-    this.ui.setPauseNote(this.remote !== null);
+    this.ui.setOnline(this.remote !== null);
   }
 
   private resume(): void {
@@ -195,6 +233,7 @@ export class App {
 
   private openMenu(): void {
     this.leave();
+    this.setInvite(undefined);
     this.sim = this.newRun("endless");
     this.state = "menu";
     this.ui.setHighScores(loadHighScore("endless"), loadHighScore("arena"));
@@ -205,6 +244,7 @@ export class App {
     this.mode = mode;
     this.sim = this.newRun(mode, false);
     this.ui.askName(mode !== "endless");
+    this.ui.setInviteNote(mode === "online" && this.invite !== undefined);
     this.state = "characters";
     this.ui.show("characters");
   }
@@ -307,7 +347,7 @@ export class App {
     } else if (this.remote && this.state === "connecting") this.remote.update(elapsed, this.controls());
     this.updateMusic();
     const isFrozen = (this.state === "paused" && !this.remote) || this.state === "perks";
-    const shot = this.state === "menu" ? "menu" : this.state === "characters" || this.state === "connecting" ? "character" : "run";
+    const shot = this.state === "menu" ? "menu" : this.state === "characters" || (this.state === "connecting" && !this.remote?.isLost) ? "character" : "run";
     this.view.render(this.sim, isFrozen ? 0 : elapsed, shot);
   };
 
@@ -389,6 +429,7 @@ export class App {
     if (event.killerId === player.id) this.ui.announce(`You defeated ${event.name}`);
     if (event.by !== player.id) return;
     this.state = "over";
+    this.ui.setOnline(this.remote !== null);
     this.ui.showGameOver(this.sim, player.score.finish(), event.killer);
   }
 

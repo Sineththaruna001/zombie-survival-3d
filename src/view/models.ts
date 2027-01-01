@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { CHARACTER_ORDER, type CharacterId } from "../config/gameConfig";
 
 const ZOMBIE_MODELS = ["zombie-basic", "zombie-ribcage", "zombie-chubby", "zombie-arm"] as const;
@@ -16,7 +17,7 @@ export interface Models {
 
 /** Loads everything in public/assets/models. Models face +Z and are measured in metres. */
 export async function loadModels(): Promise<Models> {
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const load = (name: string) => loader.loadAsync(`${import.meta.env.BASE_URL}assets/models/${name}.glb`);
   const [props, cars, guns, characters, zombies] = await Promise.all([
     load("props"),

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { Room, ROOM_SIZE, type Client } from "../../server/Room";
 import { ARENA } from "../../src/config/gameConfig";
-import { cleanName, NAME_LENGTH, parseClientMessage, type ServerMessage, type Snapshot, type WhoRow } from "../../src/net/protocol";
+import { AWAY_MS, cleanName, NAME_LENGTH, parseClientMessage, type ServerMessage, type Snapshot, type WhoRow } from "../../src/net/protocol";
 
 class FakeClient implements Client {
   id = 0;
+  key = "";
+  isBack = false;
   who: WhoRow[] = [];
   last: Snapshot | null = null;
   bytes = 0;
@@ -13,7 +15,7 @@ class FakeClient implements Client {
   send = (text: string): void => {
     this.bytes += text.length;
     const message = JSON.parse(text) as ServerMessage;
-    if (message.t === "welcome") this.id = message.id;
+    if (message.t === "welcome") [this.id, this.key, this.isBack] = [message.id, message.key, message.isBack];
     if (message.t === "who") this.who = message.list;
     if (message.t !== "state") return;
     this.last = message;
@@ -109,5 +111,74 @@ describe("an online room", () => {
     wait(room, 10_000);
     expect(client.bytes / 10).toBeLessThan(200_000);
     expect(client.last!.time).toBeGreaterThan(14_000);
+  });
+
+  it("keeps the place of someone who loses the connection", () => {
+    const room = new Room();
+    const [kim, lee, again] = [new FakeClient(), new FakeClient(), new FakeClient()];
+    room.add(kim, "Kim", "nora");
+    room.add(lee, "Lee", "nora");
+    room.handle(kim, { t: "input", seq: 1, x: 1, y: 0, angle: 0, fire: true });
+    wait(room, 200);
+    room.lose(kim);
+    wait(room, 100);
+    const [, x, y] = lee.last!.survivors.find(([id]) => id === kim.id)!;
+    wait(room, 3000);
+    const waiting = lee.last!.survivors.find(([id]) => id === kim.id)!;
+    expect(waiting.slice(1, 3)).toEqual([x, y]);
+    expect(waiting[4]).toBe(100);
+    expect(room.size).toBe(2);
+
+    expect(room.resume(again, "wrong key")).toBe(false);
+    expect(room.resume(again, kim.key)).toBe(true);
+    expect([again.id, again.isBack]).toEqual([kim.id, true]);
+    wait(room, 100);
+    expect(again.me[1]).toBe(x);
+    // The dead connection may be reported late. That must not remove the player again.
+    room.remove(kim);
+    room.lose(kim);
+    room.handle(again, { t: "input", seq: 2, x: 1, y: 0, angle: 0, fire: false });
+    wait(room, 100);
+    expect(again.last!.own.ack).toBe(2);
+  });
+
+  it("gives the place away after a while", () => {
+    const room = new Room();
+    const [kim, lee] = [new FakeClient(), new FakeClient()];
+    room.add(kim, "Kim", "nora");
+    room.add(lee, "Lee", "nora");
+    room.lose(kim);
+    wait(room, AWAY_MS + 200);
+    expect(room.size).toBe(1);
+    expect(lee.who.some(([, name]) => name === "Kim")).toBe(false);
+    expect(lee.who).toHaveLength(ARENA.bots + 1);
+    expect(room.resume(new FakeClient(), kim.key)).toBe(false);
+  });
+
+  it("does not protect someone who keeps losing the connection", () => {
+    const room = new Room();
+    const clients = [new FakeClient(), new FakeClient(), new FakeClient()];
+    room.add(clients[0], "Kim", "nora");
+    wait(room, ARENA.shieldMs + 100);
+    room.lose(clients[0]);
+    room.resume(clients[1], clients[0].key);
+    wait(room, 50);
+    expect(clients[1].me[12]).toBeGreaterThan(4000);
+    wait(room, 5100);
+    room.lose(clients[1]);
+    room.resume(clients[2], clients[0].key);
+    wait(room, 50);
+    expect(clients[2].me[12]).toBe(0);
+  });
+
+  it("stops someone who sends nothing", () => {
+    const room = new Room();
+    const client = new FakeClient();
+    room.add(client, "Kim", "nora");
+    room.handle(client, { t: "input", seq: 1, x: 1, y: 0, angle: 0, fire: false });
+    wait(room, 200);
+    expect(client.me[8]).toBe(1);
+    wait(room, 1000);
+    expect(client.me[8]).toBe(0);
   });
 });

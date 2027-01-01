@@ -1,4 +1,5 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -23,6 +24,23 @@ const TYPES: Record<string, string> = {
   ".glb": "model/gltf-binary", ".json": "application/json", ".md": "text/plain; charset=utf-8", ".png": "image/png"
 };
 
+/** A mark that changes with the content, so browsers only download what is new. */
+const tags = new Map<string, string>();
+function tagOf(file: string): string {
+  const key = `${file} ${statSync(file).mtimeMs}`;
+  let tag = tags.get(key);
+  if (!tag) tags.set(key, (tag = createHash("sha1").update(readFileSync(file)).digest("base64url").slice(0, 16)));
+  return tag;
+}
+
+/** The build leaves smaller versions next to the files. */
+function pickEncoding(file: string, accepted: string): { path: string; encoding?: string } {
+  for (const [encoding, extension] of [["br", ".br"], ["gzip", ".gz"]]) {
+    if (new RegExp(`\\b${encoding}\\b`).test(accepted) && existsSync(file + extension)) return { path: file + extension, encoding };
+  }
+  return { path: file };
+}
+
 function serveFile(request: IncomingMessage, response: ServerResponse): void {
   const refuse = (code: number) => response.writeHead(code).end();
   if (request.method !== "GET" && request.method !== "HEAD") return void refuse(405);
@@ -38,27 +56,43 @@ function serveFile(request: IncomingMessage, response: ServerResponse): void {
   if (!file.startsWith(FILES + sep) || !existsSync(file) || !statSync(file).isFile()) return void refuse(404);
   // Built files have a hash in their name, so they never change.
   const isFixed = /-[\w-]{8}\.(js|css)$/.test(file);
-  response.writeHead(200, {
-    "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
-    "Content-Length": statSync(file).size,
+  const { path: sent, encoding } = pickEncoding(file, String(request.headers["accept-encoding"] ?? ""));
+  // "W/" because some proxies change the compression on the way.
+  const tag = `W/"${tagOf(file)}"`;
+  const isKnown = String(request.headers["if-none-match"] ?? "").includes(tagOf(file));
+  response.writeHead(isKnown ? 304 : 200, {
+    ...(isKnown ? {} : { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Content-Length": statSync(sent).size }),
+    ...(encoding && !isKnown ? { "Content-Encoding": encoding } : {}),
+    ETag: tag,
+    Vary: "Accept-Encoding",
     "Cache-Control": isFixed ? "public, max-age=31536000, immutable" : "no-cache",
     "X-Content-Type-Options": "nosniff"
   });
-  if (request.method === "HEAD") response.end();
-  else createReadStream(file).on("error", () => response.destroy()).pipe(response);
+  if (request.method === "HEAD" || isKnown) response.end();
+  else createReadStream(sent).on("error", () => response.destroy()).pipe(response);
 }
 
 const rooms = new Set<Room>();
 const perAddress = new Map<string, number>();
 const server = createServer(serveFile);
-const sockets = new WebSocketServer({ server, path: SOCKET_PATH, maxPayload: 1024 });
+const sockets = new WebSocketServer({
+  server, path: SOCKET_PATH, maxPayload: 1024,
+  // States of the game look alike, so even the fastest compression makes them several times smaller.
+  perMessageDeflate: { threshold: 256, zlibDeflateOptions: { level: 1, memLevel: 7 }, clientNoContextTakeover: true }
+});
 
-function findRoom(): Room | null {
+/** What browsers report when a page is closed or the player leaves. Anything else is a lost connection. */
+const LEFT_CODES = [1000, 1001, 1005];
+
+/** The game of an invite. When it is over it starts again, so friends with an old link still meet. */
+function findRoom(code?: string): Room | string {
+  const wanted = code && [...rooms].find((room) => room.code === code);
+  if (wanted) return wanted.size < ROOM_SIZE ? wanted : "That game is full. Choose Online in the main menu to join another one.";
   // The fullest room with space, so people meet each other.
-  const open = [...rooms].filter((room) => room.size < ROOM_SIZE).sort((a, b) => b.size - a.size);
+  const open = code ? [] : [...rooms].filter((room) => room.size < ROOM_SIZE).sort((a, b) => b.size - a.size);
   if (open[0]) return open[0];
-  if (rooms.size >= MAX_ROOMS) return null;
-  const room = new Room();
+  if (rooms.size >= MAX_ROOMS) return "All online games are full. Try again in a moment.";
+  const room = new Room(Math.random, code);
   rooms.add(room);
   return room;
 }
@@ -103,21 +137,28 @@ sockets.on("connection", (socket: WebSocket, request) => {
     if (message.t !== "join") return room?.handle(client, message);
     if (room) return;
     if (message.version !== PROTOCOL) return refuse("The game was updated. Reload the page to play.");
-    room = findRoom();
-    if (!room) return refuse("All online games are full. Try again in a moment.");
+    const { key } = message;
+    const old = key && [...rooms].find((each) => each.code === message.room);
+    if (old && old.resume(client, key)) {
+      clearTimeout(joinTimer);
+      room = old;
+      return;
+    }
+    const found = findRoom(message.room);
+    if (typeof found === "string") return refuse(found);
     clearTimeout(joinTimer);
+    room = found;
     room.add(client, message.name, message.character);
   });
-  socket.on("close", () => {
+  socket.on("close", (code) => {
     clearTimeout(joinTimer);
     clearInterval(second);
     clearInterval(ping);
     const left = (perAddress.get(address) ?? 1) - 1;
     if (left > 0) perAddress.set(address, left);
     else perAddress.delete(address);
-    if (!room) return;
-    room.remove(client);
-    if (room.size === 0) rooms.delete(room);
+    if (LEFT_CODES.includes(code)) room?.remove(client);
+    else room?.lose(client);
   });
   if (count > MAX_PER_ADDRESS) refuse("Too many players from this network.");
 });
@@ -126,6 +167,7 @@ let last = performance.now();
 setInterval(() => {
   const now = performance.now();
   for (const room of rooms) {
+    if (room.size === 0) rooms.delete(room);
     try {
       room.tick(now - last);
     } catch (error) {

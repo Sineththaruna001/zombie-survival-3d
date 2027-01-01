@@ -1,6 +1,7 @@
+import { randomInt, randomUUID } from "node:crypto";
 import { ARENA, PERKS, WEAPON_ORDER, type CharacterId, type PerkId } from "../src/config/gameConfig";
 import {
-  round, roundAngle, SNAPSHOT_MS, weaponIndex, zombieRow,
+  AWAY_MS, round, roundAngle, SNAPSHOT_MS, weaponIndex, zombieRow,
   type ClientMessage, type SentEvent, type ServerMessage, type WhoRow
 } from "../src/net/protocol";
 import type { Point } from "../src/sim/geometry";
@@ -17,12 +18,27 @@ const NEAR_X = 1250;
 const NEAR_Y = 950;
 const PERK_IDS = Object.keys(PERKS) as PerkId[];
 
+/** Without news from a player for this long, they stop walking and shooting. */
+const QUIET_MS = 700;
+/** Someone who lost the connection cannot be hurt this long, but only once in a while. */
+const AWAY_SHIELD_MS = 5000;
+const AWAY_SHIELD_EVERY_MS = 60_000;
+/** No vowels, so a code never spells a word. */
+const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
+
+const newCode = (): string => Array.from({ length: 6 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join("");
+
 export interface Client {
   send: (message: string) => void;
 }
 
 interface Person {
-  client: Client;
+  /** Null while the connection is lost. */
+  client: Client | null;
+  /** Only this player knows it, and gets their place back with it. */
+  key: string;
+  quietMs: number;
+  shieldWaitMs: number;
   survivor: Survivor;
   ack: number;
   life: number;
@@ -31,15 +47,16 @@ interface Person {
 
 /** One online game. Runs the same rules as a game alone. */
 export class Room {
-  private readonly people = new Map<Client, Person>();
+  private readonly people = new Set<Person>();
   private readonly sim: Simulation;
   private time = 0;
   private sinceSnapshot = 0;
 
-  constructor(random: () => number = Math.random) {
+  constructor(random: () => number = Math.random, readonly code = newCode()) {
     this.sim = new Simulation((x, y) => this.isSeen(x, y), random, undefined, "arena", { hasPlayer: false, bots: FILL_TO });
   }
 
+  /** Includes people who may still come back. */
   get size(): number {
     return this.people.size;
   }
@@ -51,28 +68,65 @@ export class Room {
       this.sim.removeSurvivor(bots.reduce((least, bot) => (bot.orbs < least.orbs ? bot : least)));
     }
     const survivor = this.sim.addPerson(this.uniqueName(name), character);
-    this.people.set(client, { client, survivor, ack: 0, life: 1, events: [] });
-    this.send(client, { t: "welcome", id: survivor.id });
+    const person: Person = { client, key: randomUUID(), quietMs: 0, shieldWaitMs: 0, survivor, ack: 0, life: 1, events: [] };
+    this.people.add(person);
+    this.send(client, { t: "welcome", id: survivor.id, room: this.code, key: person.key, isBack: false });
     this.announce();
   }
 
-  remove(client: Client): void {
-    const person = this.people.get(client);
+  /** Gives someone their place back. Returns false if it is gone. */
+  resume(client: Client, key: string): boolean {
+    const person = [...this.people].find((each) => each.key === key);
+    if (!person) return false;
+    // The server may not have noticed yet that the old connection is dead.
+    person.client = client;
+    person.quietMs = 0;
+    person.events = [];
+    this.send(client, { t: "welcome", id: person.survivor.id, room: this.code, key, isBack: true });
+    this.announce();
+    return true;
+  }
+
+  /** The connection of this client was lost. Their survivor waits for them. */
+  lose(client: Client): void {
+    const person = this.find(client);
     if (!person) return;
-    this.people.delete(client);
+    person.client = null;
+    person.quietMs = 0;
+    const { survivor } = person;
+    Object.assign(survivor.controls, { moveX: 0, moveY: 0, fire: false });
+    if (!survivor.isAlive || person.shieldWaitMs > 0) return;
+    person.shieldWaitMs = AWAY_SHIELD_EVERY_MS;
+    survivor.shieldMs = Math.max(survivor.shieldMs, AWAY_SHIELD_MS);
+    survivor.invulnerableMs = Math.max(survivor.invulnerableMs, AWAY_SHIELD_MS);
+  }
+
+  /** This client left on purpose. */
+  remove(client: Client): void {
+    const person = this.find(client);
+    if (person) this.drop(person);
+  }
+
+  private find(client: Client): Person | undefined {
+    return [...this.people].find((person) => person.client === client);
+  }
+
+  private drop(person: Person): void {
+    this.people.delete(person);
     this.sim.removeSurvivor(person.survivor);
     if (this.sim.survivors.length < FILL_TO) this.sim.addBot();
     this.announce();
   }
 
   handle(client: Client, message: ClientMessage): void {
-    const person = this.people.get(client);
+    const person = this.find(client);
     if (!person) return;
     const { sim } = this;
     const { survivor } = person;
     if (message.t === "input") {
       if (message.seq <= person.ack) return;
       person.ack = message.seq;
+      person.quietMs = 0;
       survivor.controls.moveX = message.x;
       survivor.controls.moveY = message.y;
       survivor.controls.fire = message.fire;
@@ -103,16 +157,24 @@ export class Room {
       left -= step;
       this.time += step;
       // The aim is a point, so it has to move along with its owner.
-      for (const { survivor } of this.people.values()) this.aim(survivor, survivor.angle);
+      for (const person of this.people) {
+        const { survivor } = person;
+        person.shieldWaitMs -= step;
+        person.quietMs += step;
+        // For example when a phone shows another app.
+        if (person.quietMs > QUIET_MS) Object.assign(survivor.controls, { moveX: 0, moveY: 0, fire: false });
+        if (!person.client && person.quietMs > AWAY_MS) this.drop(person);
+        else this.aim(survivor, survivor.angle);
+      }
       const events = this.sim.update(step);
-      for (const person of this.people.values()) {
-        person.events.push(...events.filter((event) => this.concerns(event, person.survivor)));
+      for (const person of this.people) {
+        if (person.client) person.events.push(...events.filter((event) => this.concerns(event, person.survivor)));
       }
     }
     this.sinceSnapshot += elapsedMs;
     if (this.sinceSnapshot < SNAPSHOT_MS - 1) return;
     this.sinceSnapshot = Math.max(0, Math.min(this.sinceSnapshot - SNAPSHOT_MS, SNAPSHOT_MS));
-    for (const person of this.people.values()) this.tell(person);
+    for (const person of this.people) this.tell(person);
   }
 
   private aim(survivor: Survivor, angle: number): void {
@@ -121,7 +183,7 @@ export class Room {
   }
 
   private isSeen(x: number, y: number): boolean {
-    for (const { survivor } of this.people.values()) {
+    for (const { survivor } of this.people) {
       // Bigger players see further.
       const reach = 1 + (survivor.size - 1) * 0.6;
       if (Math.abs(survivor.x - x) < 680 * reach && Math.abs(survivor.y - y) < 520 * reach) return true;
@@ -147,6 +209,7 @@ export class Room {
   private tell(person: Person): void {
     const { sim } = this;
     const { survivor: me, client, events } = person;
+    if (!client) return;
     const near = <T extends Point>(list: readonly T[]) => list.filter((each) => this.isNear(me, each));
     const { score } = me;
     person.events = [];
@@ -183,7 +246,7 @@ export class Room {
   /** Tells everyone who is in the room. */
   private announce(): void {
     const list = this.sim.survivors.map(({ id, name, character, isBot }): WhoRow => [id, name, character, isBot ? 1 : 0]);
-    for (const client of this.people.keys()) this.send(client, { t: "who", list });
+    for (const { client } of this.people) if (client) this.send(client, { t: "who", list });
   }
 
   private uniqueName(name: string, self?: Survivor): string {

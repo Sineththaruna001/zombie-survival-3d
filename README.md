@@ -92,6 +92,12 @@ The server decides everything: browsers only send what the player wants to do. I
 alone and sends each player what is near them 20 times a second. Messages are in `src/net/protocol.ts`; raise
 `PROTOCOL` when they change.
 
+- **Invites:** every game has a code. Pause an online game and choose "Copy invite link" to send it to friends. An
+  old link still works: it starts a new game with the same code.
+- **Lost connections:** the page reconnects by itself, and the server keeps the player's place for 30 seconds.
+- **Names:** rude names are refused, in the page and on the server. Add words, also in other languages, to
+  `MORE_WORDS` in `src/net/names.ts`, and wrongly refused names to `FINE_WORDS`.
+
 To play over the internet, run it on any host for Node.js 22 that allows WebSockets:
 
 - Build command: `npm ci --include=dev && npm run build`
@@ -133,6 +139,10 @@ Then open http://localhost:8080. The `dist/` folder also works on any static hos
 - `src/App.ts`: the main loop that connects them
 
 ## Models
+
+The models are compressed (WebP textures and meshopt), and the build adds `.br` and `.gz` versions of every file for
+the server to send. `npm run build:cars` writes an uncompressed `cars.glb`. To shrink its textures again, run
+`npx @gltf-transform/cli webp public/assets/models/cars.glb public/assets/models/cars.glb`.
 
 Except for the cars, the `.glb` files in `public/assets/models/` come from the CC0 Zombie Apocalypse Kit by
 [Quaternius](https://quaternius.com/packs/zombieapocalypsekit.html). See `CREDITS.md` there.

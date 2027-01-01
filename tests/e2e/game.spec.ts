@@ -522,6 +522,84 @@ test("two people meet in an online game", async ({ page, browser }) => {
   await other.context().close();
 });
 
+test("a rude name is refused", async ({ page }) => {
+  await page.locator("#modes").getByRole("button", { name: /^Arena/ }).click();
+  await page.getByLabel("Your name").fill("sh1t");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#name-note")).toBeVisible();
+  await expect(page.locator("#hud")).toBeHidden();
+  await page.getByLabel("Your name").fill("Sparks");
+  await expect(page.locator("#name-note")).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#board .me")).toContainText("Sparks");
+});
+
+test("a friend joins the same game through the invite link", async ({ page, browser }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // A game of its own, so the other online test does not fill it.
+  await page.goto("/?debug&game=BCDFGH");
+  await expect(page.locator("#invite-note")).toBeVisible();
+  await page.getByLabel("Your name").fill("Ann");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#hud")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Copy invite link" }).click();
+  await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(link).searchParams.get("game")).toBe("BCDFGH");
+
+  const friend = await (await browser.newContext()).newPage();
+  await friend.goto(link);
+  await friend.getByLabel("Your name").fill("Ben");
+  await friend.keyboard.press("Enter");
+  await expect(friend.locator("#board")).toContainText("Ann");
+  await expect(page.locator("#board")).toContainText("Ben");
+  await friend.context().close();
+
+  await page.getByRole("button", { name: "Main menu" }).click();
+  expect(page.url()).not.toContain("game=");
+  await startGame(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy invite link" })).toBeHidden();
+});
+
+for (const kind of ["closed", "silent"]) {
+  test(`a ${kind} connection is repaired, in the same place`, async ({ page }) => {
+    await page.goto(`/?debug&game=${kind === "closed" ? "CCCCCC" : "DDDDDD"}`);
+    await page.getByLabel("Your name").fill("Ann");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#hud")).toBeVisible();
+    const me = () => page.evaluate(() => {
+      const { id, orbs } = (window as any).__app.sim.player;
+      return { id: id as number, orbs: orbs as number };
+    });
+    const before = await me();
+    await page.evaluate((kind) => {
+      const { remote } = (window as any).__app;
+      if (kind === "closed") remote.socket.close(4001);
+      else remote.heardAt = -1e6;
+    }, kind);
+    await expect(page.locator("#connection-text")).toContainText("Connection lost");
+    await expect(page.locator("#hud")).toBeVisible();
+    expect((await me()).id).toBe(before.id);
+    expect((await state(page)).state).toBe("playing");
+    const { elapsed } = await state(page);
+    await expect.poll(async () => (await state(page)).elapsed).toBeGreaterThan(elapsed + 300);
+  });
+}
+
+test("the game is sent compressed, and only once", async ({ request }) => {
+  const url = "/assets/models/character-nora.glb";
+  const first = await request.get(url, { headers: { "Accept-Encoding": "br" } });
+  expect(first.headers()["content-encoding"]).toBe("br");
+  expect((await first.body()).subarray(0, 4).toString()).toBe("glTF");
+  const again = await request.get(url, { headers: { "If-None-Match": first.headers().etag } });
+  expect(again.status()).toBe(304);
+  const plain = await request.get(url, { headers: { "Accept-Encoding": "identity" } });
+  expect(plain.headers()["content-encoding"]).toBeUndefined();
+});
+
 test("a missing game server is explained", async ({ page }) => {
   await page.evaluate(() => {
     const Real = window.WebSocket;

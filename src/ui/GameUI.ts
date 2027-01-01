@@ -15,6 +15,24 @@ function find<T extends HTMLElement = HTMLElement>(id: string): T {
   return element as T;
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Browsers only offer the clipboard on https pages, so not on an address like http://192.168.1.8.
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    document.body.append(box);
+    box.select();
+    const isCopied = document.execCommand("copy");
+    box.remove();
+    return isCopied;
+  }
+}
+
 /** The part of a label that names a key. Hidden on phones. */
 function keyHint(text: string): HTMLElement {
   const hint = document.createElement("span");
@@ -71,6 +89,7 @@ export class GameUI {
 
   constructor(onAction: (action: string, value?: string) => void) {
     find("boss-name").textContent = BOSS.name;
+    this.nameBox.addEventListener("input", () => (find("name-note").hidden = true));
     document.addEventListener("click", (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>("button[data-action]");
       // Space must jump, not press the button again.
@@ -106,6 +125,30 @@ export class GameUI {
 
   askName(isNeeded: boolean): void {
     find("name-row").hidden = !isNeeded;
+    find("name-note").hidden = true;
+  }
+
+  refuseName(): void {
+    find("name-note").hidden = false;
+    this.nameBox.focus();
+    this.nameBox.select();
+  }
+
+  setInviteNote(isInvited: boolean): void {
+    find("invite-note").hidden = !isInvited;
+  }
+
+  /** Copies the link, or shows it where the browser does not allow that. */
+  async copyInvite(link: string): Promise<void> {
+    if (!(await copyText(link))) {
+      window.prompt("Copy this link and send it to your friends:", link);
+      return;
+    }
+    const buttons = [...document.querySelectorAll<HTMLElement>("[data-action=invite]")];
+    for (const button of buttons) button.textContent = "Link copied";
+    window.setTimeout(() => {
+      for (const button of buttons) button.textContent = "Copy invite link";
+    }, 2000);
   }
 
   showConnection(message: string, button: string): void {
@@ -114,8 +157,9 @@ export class GameUI {
     this.show("connection");
   }
 
-  setPauseNote(isOnline: boolean): void {
+  setOnline(isOnline: boolean): void {
     find("pause-note").hidden = !isOnline;
+    for (const button of document.querySelectorAll<HTMLElement>("[data-action=invite]")) button.hidden = !isOnline;
   }
 
   addCharacters(pictures: Record<CharacterId, string>): void {

@@ -2,7 +2,7 @@ import { PERKS, SPIT, WEAPON_ORDER, WEAPONS, type CharacterId, type PerkId, type
 import { Simulation, type Bullet, type GameEvent, type Zombie } from "../sim/Simulation";
 import { Survivor, type Controls } from "../sim/Survivor";
 import {
-  PROTOCOL, SNAPSHOT_MS, SOCKET_PATH, zombieFrom,
+  AWAY_MS, PROTOCOL, SNAPSHOT_MS, SOCKET_PATH, zombieFrom,
   type Action, type BulletRow, type ClientMessage, type ServerMessage, type Snapshot, type SurvivorRow, type ZombieRow
 } from "./protocol";
 
@@ -11,10 +11,19 @@ const DELAY_MS = SNAPSHOT_MS * 2.4;
 const INPUT_MS = 33;
 /** Further from the server's position than this, the player is moved there at once. */
 const TELEPORT = 160;
+/** The server sends 20 messages a second, so this long without one means the connection is dead. */
+const SILENCE_MS = 4000;
+const RETRY_MS = 1000;
+/** A try that gets no answer for this long is given up. */
+const TRY_MS = 5000;
 const PERK_IDS = Object.keys(PERKS) as PerkId[];
 
 export interface RemoteHandlers {
   onReady: () => void;
+  /** The connection is lost, but the player may get it back. */
+  onLost: () => void;
+  /** The connection is back. `isSame` is false when the old place was gone, so the player starts again. */
+  onBack: (isSame: boolean) => void;
   /** The game is not available, or the connection was lost. */
   onEnd: (reason: string) => void;
 }
@@ -33,8 +42,17 @@ function socketAddress(): string {
  */
 export class RemoteRun {
   readonly sim = new Simulation(() => false, Math.random, undefined, "arena", { hasPlayer: false });
-  private readonly socket: WebSocket;
+  private socket!: WebSocket;
   private id = 0;
+  /** The code of this game, for invite links. */
+  room: string | undefined;
+  private key: string | undefined;
+  /** When the connection was lost, or null while it works. */
+  private lostAt: number | null = null;
+  private isSamePlace = true;
+  private heardAt = performance.now();
+  private updatedAt = performance.now();
+  private timer = 0;
   private hasEnded = false;
   private isReady = false;
   private snapshots: Snapshot[] = [];
@@ -51,21 +69,75 @@ export class RemoteRun {
   /** The server hears about a new weapon a little later, so ignore its old answer meanwhile. */
   private weaponHoldMs = 0;
   private choiceHoldMs = 0;
-  constructor(name: string, character: CharacterId, private readonly handlers: RemoteHandlers) {
-    this.socket = new WebSocket(socketAddress());
-    this.socket.addEventListener("open", () => this.send({ t: "join", version: PROTOCOL, name, character }));
-    this.socket.addEventListener("message", ({ data }) => this.receive(JSON.parse(String(data)) as ServerMessage));
-    this.socket.addEventListener("close", () =>
-      this.end(this.isReady ? "The connection to the game was lost." : "The online game is not available right now."));
+
+  /** With `room` the player joins that game, otherwise any. */
+  constructor(private name: string, private character: CharacterId, room: string | undefined, private readonly handlers: RemoteHandlers) {
+    this.room = room;
+    this.connect();
+  }
+
+  get isLost(): boolean {
+    return this.lostAt !== null;
+  }
+
+  private connect(): void {
+    const socket = new WebSocket(socketAddress());
+    this.socket = socket;
+    // An old connection can still report things after a new one has started.
+    const on = <K extends keyof WebSocketEventMap>(type: K, run: (event: WebSocketEventMap[K]) => void) =>
+      socket.addEventListener(type, (event) => {
+        if (socket === this.socket && !this.hasEnded) run(event);
+      });
+    on("open", () => this.send({
+      t: "join", version: PROTOCOL, name: this.name, character: this.character, room: this.room, key: this.key
+    }));
+    on("message", ({ data }) => {
+      this.heardAt = performance.now();
+      this.receive(JSON.parse(String(data)) as ServerMessage);
+    });
+    on("close", () => this.lose());
+  }
+
+  /** Tries to connect again for as long as the server keeps the place. */
+  private lose(): void {
+    if (!this.isReady) return this.end("The online game is not available right now.");
+    const now = performance.now();
+    if (this.lostAt === null) {
+      this.lostAt = now;
+      this.handlers.onLost();
+    }
+    if (now - this.lostAt > AWAY_MS) return this.end("The connection to the game was lost.");
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      this.connect();
+      this.timer = window.setTimeout(() => this.abandon(), TRY_MS);
+    }, RETRY_MS);
+  }
+
+  /** Gives up on a connection without waiting for it to close, which can take minutes without a network. */
+  private abandon(): void {
+    const old = this.socket;
+    this.lose();
+    old.close(4000);
   }
 
   close(): void {
     this.hasEnded = true;
+    window.clearTimeout(this.timer);
     this.socket.close();
   }
 
   update(deltaMs: number, controls: Controls): GameEvent[] {
     const { player } = this.sim;
+    const now = performance.now();
+    // After a break, for example behind another app, messages may be waiting to be read.
+    if (now - this.updatedAt > 1000) this.heardAt = now;
+    this.updatedAt = now;
+    if (this.isLost) return [];
+    if (this.isReady && now - this.heardAt > SILENCE_MS) {
+      this.abandon();
+      return [];
+    }
     this.clock += deltaMs;
     this.weaponHoldMs = Math.max(0, this.weaponHoldMs - deltaMs);
     this.choiceHoldMs = Math.max(0, this.choiceHoldMs - deltaMs);
@@ -120,6 +192,7 @@ export class RemoteRun {
   }
 
   respawn(name: string, character: CharacterId): void {
+    [this.name, this.character] = [name, character];
     this.send({ t: "respawn", name, character });
   }
 
@@ -134,6 +207,7 @@ export class RemoteRun {
   private end(reason: string): void {
     if (this.hasEnded) return;
     this.hasEnded = true;
+    window.clearTimeout(this.timer);
     this.handlers.onEnd(reason);
   }
 
@@ -141,7 +215,16 @@ export class RemoteRun {
     if (message.t === "refused") {
       this.end(message.reason);
       this.socket.close();
-    } else if (message.t === "welcome") this.id = message.id;
+    } else if (message.t === "welcome") {
+      [this.id, this.room, this.key, this.isSamePlace] = [message.id, message.room, message.key, message.isBack];
+      this.snapshots = [];
+      this.previous = null;
+      this.history = [];
+      if (!message.isBack) {
+        this.life = -1;
+        this.people.clear();
+      }
+    }
     else if (message.t === "who") {
       const present = new Set(message.list.map(([id]) => id));
       for (const id of this.people.keys()) if (!present.has(id)) this.people.delete(id);
@@ -160,10 +243,16 @@ export class RemoteRun {
     this.snapshots.push(snapshot);
     const wanted = snapshot.time - DELAY_MS;
     // Follows the server's clock gently, or jumps when it is far off, for example after the page was hidden.
-    if (!this.isReady || Math.abs(wanted - this.clock) > 350) this.clock = wanted;
+    if (!this.isReady || this.isLost || Math.abs(wanted - this.clock) > 350) this.clock = wanted;
     else this.clock += (wanted - this.clock) * 0.06;
     this.applyOwn(snapshot);
-    if (this.isReady || !this.people.has(this.id)) return;
+    if (!this.people.has(this.id)) return;
+    if (this.isLost) {
+      this.lostAt = null;
+      window.clearTimeout(this.timer);
+      this.handlers.onBack(this.isSamePlace);
+    }
+    if (this.isReady) return;
     this.isReady = true;
     this.handlers.onReady();
   }
