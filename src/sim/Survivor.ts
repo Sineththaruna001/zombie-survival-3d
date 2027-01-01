@@ -4,7 +4,7 @@ import {
 } from "../config/gameConfig";
 import type { Brain } from "./bots";
 import type { Point } from "./geometry";
-import { growthAt, levelFor } from "./growth";
+import { growthAt } from "./growth";
 import { Magazine } from "./Magazine";
 import type { PerkRanks } from "./perks";
 import { ScoreSystem } from "./ScoreSystem";
@@ -24,13 +24,12 @@ export class Survivor implements Point {
   y = 0;
   health: number = PLAYER.maxHealth;
   maxHealth: number = PLAYER.maxHealth;
-  /** Grows with the level in Arena. */
+  /** Grows with the orbs in Arena. */
   radius: number = PLAYER.radius;
   /** 1 is the normal size. */
   size = 1;
   /** Always 0 in Endless. */
   orbs = 0;
-  level = 1;
   angle = 0;
   moving = false;
   invulnerableMs = 0;
@@ -47,8 +46,6 @@ export class Survivor implements Point {
   perks: PerkRanks = noPerks();
   /** Perks waiting for a choice. Empty when there is nothing to choose. */
   perkChoices: PerkId[] = [];
-  /** Choices still to come after this one. */
-  perksOwed = 0;
   /** Time left on each power-up. */
   powerUps = { rapidFire: 0, doubleDamage: 0 };
   score: ScoreSystem;
@@ -57,7 +54,6 @@ export class Survivor implements Point {
   respawnMs = 0;
   /** Who hurt this survivor last, for bots that want revenge. */
   lastHitBy = 0;
-  bestLevel = 1;
   switchMs = 0;
   regenMs = 0;
   dashX = 0;
@@ -90,25 +86,23 @@ export class Survivor implements Point {
   /** Starts a new life with nothing but the first weapon. */
   reset(x: number, y: number): void {
     Object.assign(this, {
-      x, y, health: PLAYER.maxHealth, maxHealth: PLAYER.maxHealth, radius: PLAYER.radius, size: 1, orbs: 0, level: 1,
+      x, y, health: PLAYER.maxHealth, maxHealth: PLAYER.maxHealth, radius: PLAYER.radius, size: 1, orbs: 0,
       moving: false, invulnerableMs: 0, shieldMs: 0, dashMs: 0, dashCooldownMs: 0, jumpMs: 0, jumpCooldownMs: 0,
-      weapon: "pistol", magazines: newMagazines(), perks: noPerks(), perkChoices: [], perksOwed: 0,
+      weapon: "pistol", magazines: newMagazines(), perks: noPerks(), perkChoices: [],
       powerUps: { rapidFire: 0, doubleDamage: 0 }, score: new ScoreSystem(this.mode),
-      respawnMs: 0, lastHitBy: 0, bestLevel: 1, switchMs: 0, regenMs: 0, overBarricades: false
+      respawnMs: 0, lastHitBy: 0, switchMs: 0, regenMs: 0, overBarricades: false
     });
   }
 
-  /** Changes the size, health and level to match the orbs held. Losing orbs shrinks the survivor again. */
+  /** Changes the size and health to match the orbs held. In Arena the orbs are also the score. */
   setOrbs(orbs: number): void {
+    const growth = growthAt(orbs);
+    const extraHealth = growth.extraHealth - growthAt(this.orbs).extraHealth;
+    this.maxHealth += extraHealth;
+    // The dead stay dead, and losing orbs never kills.
+    if (this.isAlive) this.health = Math.max(1, this.health + extraHealth);
     this.orbs = orbs;
-    const level = levelFor(orbs);
-    if (level === this.level) return;
-    const growth = growthAt(level);
-    // Health keeps its share of the maximum, so shrinking and growing again cannot be used to heal.
-    const maxHealth = this.maxHealth + growth.extraHealth - growthAt(this.level).extraHealth;
-    this.health = Math.max(1, Math.round((this.health * maxHealth) / this.maxHealth));
-    this.maxHealth = maxHealth;
-    this.level = level;
+    this.score.score = orbs;
     this.size = growth.size;
     this.radius = PLAYER.radius * growth.size;
   }

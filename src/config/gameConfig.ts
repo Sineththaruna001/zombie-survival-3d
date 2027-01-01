@@ -279,26 +279,23 @@ export type GameMode = "endless" | "arena";
 
 export const ARENA = {
   startOrbs: 6,
-  /** Level 2 needs this many orbs. The curve makes every further level cost more. */
-  orbsPerLevel: 10,
-  levelCurve: 1.5,
-  maxLevel: 20,
-  sizePerLevel: 0.055,
-  healthPerLevel: 10,
-  damagePerLevel: 0.05,
-  /** Big players are slower, so growing has a price. */
-  slowerPerLevel: 0.015,
-  /** Healed when reaching a level for the first time in a run. */
-  levelUpHeal: 20,
+  /** Survivors stop growing at this many orbs. More still count for the leaderboard. */
+  fullOrbs: 830,
+  /** Below 1, the first orbs matter more than later ones. */
+  growthCurve: 2 / 3,
+  /** What a fully grown survivor has more than a new one. 1 is twice as much. */
+  extraSize: 1.05,
+  extraHealth: 190,
+  extraDamage: 0.95,
+  /** Big survivors are slower, so growing has a price. */
+  lostSpeed: 0.28,
+  healPerOrb: 1,
   /** Computer rivals in a game alone. Online they fill the places nobody has taken. */
   bots: 8,
   /** Rivals start with up to this many extra orbs. */
   botStartOrbs: 60,
   /** Shots do this share of their damage to other survivors, so fights last long enough to escape. */
   rivalDamage: 0.22,
-  /** Points for defeating a survivor, and more for each of their levels. */
-  rivalPoints: 50,
-  rivalPointsPerLevel: 15,
   /** Share of the orbs a dead survivor leaves behind, in this many pieces at most. */
   pileShare: 0.7,
   pilePieces: 30,
@@ -307,8 +304,8 @@ export const ARENA = {
   /** Zombies keep coming, up to this many on the whole map. */
   maxZombies: 90,
   spawnIntervalMs: 130,
-  /** Zombies near a survivor are as dangerous as in the wave of their level times this. */
-  wavePerLevel: 0.75,
+  /** Zombies near a fully grown survivor are as dangerous as in this wave. */
+  hardestWave: 15,
   bossEveryMs: 100_000,
   maxPickups: 14,
   /** A nuke clears zombies this close. */
@@ -338,7 +335,8 @@ export const STORAGE_KEYS = {
   character: "zombie-survival-3d.character",
   name: "zombie-survival-3d.name",
   highScore: "zombie-survival-3d.highScore",
-  arenaHighScore: "zombie-survival-3d.arenaHighScore",
+  /** The most orbs. An older key held points, which cannot be compared with them. */
+  arenaHighScore: "zombie-survival-3d.arenaMostOrbs",
   muted: "zombie-survival-3d.muted",
   musicOff: "zombie-survival-3d.musicOff"
 } as const;

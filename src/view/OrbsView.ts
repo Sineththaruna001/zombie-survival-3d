@@ -9,17 +9,14 @@ const BIG = new THREE.Color(0xffb52e);
 /** Orbs grow out of the zombie, and shrink for a while before they disappear. */
 const APPEAR_MS = 220;
 const FADE_MS = 4000;
-const RING_MS = 650;
 
-/** Glowing orbs on the ground, and the ring around a player who reaches a new level. */
+/** Glowing orbs on the ground. */
 export class OrbsView {
   readonly group = new THREE.Group();
   private readonly cores: THREE.InstancedMesh;
   private readonly glows: THREE.InstancedMesh;
-  private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly dummy = new THREE.Object3D();
   private readonly tint = new THREE.Color();
-  private ringMs = 0;
   private timeMs = 0;
 
   constructor() {
@@ -35,25 +32,10 @@ export class OrbsView {
       mesh.frustumCulled = false;
       mesh.count = 0;
     }
-    this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({
-        color: SMALL, blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false, fog: false
-      })
-    );
-    this.ring.position.y = 0.12;
-    this.group.add(this.cores, this.glows, this.ring);
+    this.group.add(this.cores, this.glows);
   }
 
-  clear(): void {
-    this.ringMs = 0;
-  }
-
-  celebrate(): void {
-    this.ringMs = RING_MS;
-  }
-
-  update(orbs: readonly Orb[], player: { x: number; y: number; size: number }, camera: THREE.Camera, deltaMs: number): void {
+  update(orbs: readonly Orb[], camera: THREE.Camera, deltaMs: number): void {
     this.timeMs += deltaMs;
     const { dummy, cores, glows } = this;
     cores.count = glows.count = Math.min(orbs.length, ORBS.maxOnGround);
@@ -79,12 +61,6 @@ export class OrbsView {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;
     }
-
-    this.ringMs = Math.max(0, this.ringMs - deltaMs);
-    const left = this.ringMs / RING_MS;
-    this.ring.position.set(toX(player.x), 0.12, toZ(player.y));
-    this.ring.scale.setScalar(player.size * (0.6 + (1 - left) * 3));
-    this.ring.material.opacity = left * 0.9;
   }
 }
 

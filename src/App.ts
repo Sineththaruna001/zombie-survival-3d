@@ -28,12 +28,10 @@ function soundFor(event: GameEvent): SoundName {
   return event.type;
 }
 
-/** Keys for the upgrades offered during a fight, where 1 to 4 already switch weapons. */
-const PERK_KEYS = ["KeyQ", "KeyE", "KeyF"];
 /** Sounds from further away than this are not heard. */
 const HEARING = 1000;
 /** Actions that make a sound only for the survivor who did them. */
-const PRIVATE_SOUNDS = new Set<GameEvent["type"]>(["switch", "dash", "jump", "land", "reload", "orb", "levelUp", "combo", "pickup"]);
+const PRIVATE_SOUNDS = new Set<GameEvent["type"]>(["switch", "dash", "jump", "land", "reload", "orb", "combo", "pickup"]);
 
 /** Connects input, simulation, view, sound and UI, and runs the main loop. */
 export class App {
@@ -124,7 +122,6 @@ export class App {
     else if (action === "invite") void this.ui.copyInvite(window.location.href);
     else if (action === "menu") this.openMenu();
     else if (action === "perk") this.choosePerk(value as PerkId);
-    else if (action === "upgrade") this.upgrade(value as PerkId);
   }
 
   /** The buttons on a phone's screen that stand for keys. Returns false for other actions. */
@@ -288,8 +285,6 @@ export class App {
     if (this.state === "playing") {
       if (event.code === "Space") this.run.jump();
       if (event.code === "ShiftLeft" || event.code === "ShiftRight") this.run.dash(this.moveX, this.moveY);
-      const perk = PERK_KEYS.indexOf(event.code);
-      if (perk >= 0 && this.sim.mode === "arena") this.upgrade(this.sim.perkChoices[perk]);
     }
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
     if (digit) this.onDigit(Number(digit[1]));
@@ -302,11 +297,6 @@ export class App {
       const step = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[event.code];
       if (step) this.stepCharacter(step);
     }
-  }
-
-  /** Takes an upgrade in the middle of the fight. */
-  private upgrade(id: PerkId | undefined): void {
-    if (this.state === "playing" && id && this.run.choosePerk(id)) this.sfx.play("click");
   }
 
   private stepCharacter(step: number): void {
@@ -441,7 +431,6 @@ export class App {
     if (event.type === "bossArrived") this.ui.announce(`${BOSS.name} is in the city`);
     if (isMine && event.type === "hurt") this.ui.flashHurt(Math.min(1, 0.25 + event.damage / 13));
     if (isMine && event.type === "pickup") this.announcePickup(event.kind);
-    if (isMine && event.type === "levelUp") this.ui.announce(`Level ${event.level}`);
     if (isMine && event.type === "combo") this.ui.announce(`${event.count} kill combo!`);
     if (event.type === "waveStart") {
       this.ui.announce(event.isBoss ? `Wave ${event.wave}: ${BOSS.name}` : `Wave ${event.wave}`);

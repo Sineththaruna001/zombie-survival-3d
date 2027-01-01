@@ -20,10 +20,9 @@ Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look differ
 
 - **Endless:** survive wave after wave.
 - **Arena:** a map three times as big, with 8 computer rivals (marked "bot") and zombies that never stop coming.
-  Zombies drop glowing orbs that slide to you when you are close, and orbs raise your level (up to 20). Each level
-  makes you bigger, stronger and tougher, but also slower and easier to hit, and brings an upgrade to choose with
-  Q, E or F while you fight. Whoever dies leaves most of their orbs for the others, and starts
-  again in the same game. The leaderboard counts orbs.
+  Zombies drop glowing orbs that slide to you when you are close. Every orb heals a little and makes you a bit
+  bigger, stronger and tougher, but also slower and easier to hit. Orbs are your score, on the leaderboard and for
+  the high score. Whoever dies leaves most of their orbs for the others, and starts again in the same game.
 - **Online:** the same Arena with up to 12 people. Bots take the free places. It needs the game server, see below.
 
 | Control | Action |
@@ -34,7 +33,6 @@ Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look differ
 | Space | Jump over barricades and spit, and shoot over barricades (zombies and explosions still hurt) |
 | Shift | Dash (cannot be hurt while dashing, then wait 2.5 seconds) |
 | R | Reload |
-| Q / E / F | Choose an upgrade in Arena |
 | P or Esc | Pause (an online game goes on) |
 | M / N | All sound on/off / music on/off |
 
@@ -46,7 +44,6 @@ Phones and tablets show their own controls. They work held either way, but sidew
 | Right thumb | Aim and shoot |
 | Dash / Jump buttons | Dash / jump |
 | Tap a gun | Switch to it, or reload the one in use |
-| Tap an upgrade | Choose it |
 | II | Pause |
 
 ## Weapons, pickups and upgrades
@@ -55,9 +52,9 @@ Phones and tablets show their own controls. They work held either way, but sidew
   and Ray Gun (lightning that goes through up to 4 zombies). Ammo is unlimited, but each weapon has its own magazine. Switching cancels a reload.
 - **Pickups:** shot zombies sometimes drop a health pack, rapid fire, double damage or a nuke.
   They disappear after 12 seconds.
-- **Upgrades:** every cleared wave offers a choice of 3 perks. Press 1-3 or click.
+- **Upgrades (Endless):** every cleared wave offers a choice of 3 perks. Press 1-3 or click.
 
-Kills within 3 seconds of each other build a combo, which multiplies points by up to 3.
+In Endless, kills within 3 seconds of each other build a combo, which multiplies points by up to 3.
 
 ## Waves and enemies
 
@@ -130,7 +127,7 @@ Then open http://localhost:8080. The `dist/` folder also works on any static hos
 
 ## Where things are
 
-- `src/config/gameConfig.ts`: speeds, weapons, pickups, perks, waves, obstacles, difficulty, and Arena levels and orbs
+- `src/config/gameConfig.ts`: speeds, weapons, pickups, perks, waves, obstacles, difficulty, and Arena growing and orbs
 - `src/config/maps.ts`: the two maps
 - `src/sim/`: the game rules on a flat plane, with no 3D code. `bots.ts` controls the computer rivals
 - `src/net/`, `server/`: online games

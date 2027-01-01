@@ -32,7 +32,7 @@ import { MAPS, type GameMap } from "../config/maps";
 import { botStartOrbs, newBrain, pickBotName, runBot } from "./bots";
 import { getDifficulty, getWaveSize, isBossWave, pickZombieKind, type Difficulty } from "./difficulty";
 import { findSpawnPosition, segmentHitsCircle, type Point } from "./geometry";
-import { growthAt } from "./growth";
+import { growthAt, growthShare } from "./growth";
 import type { Magazine } from "./Magazine";
 import { Cover, FlowField } from "./obstacles";
 import { offerPerks, type PerkRanks } from "./perks";
@@ -113,8 +113,6 @@ export type GameEvent =
   | { type: "pickup"; kind: PickupKind; by: number }
   | { type: "reload"; by: number }
   | { type: "orb"; by: number }
-  /** Only for a level not reached before in this life. */
-  | { type: "levelUp"; level: number; by: number }
   | { type: "combo"; count: number; by: number }
   /** `angle` is the direction the hit came in. */
   | { type: "hurt"; x: number; y: number; angle: number; damage: number; by: number }
@@ -195,7 +193,7 @@ export class Simulation {
     this.player = new Survivor(this.nextId++, "You", undefined, mode);
     this.player.reset((this.map.left + this.map.right) / 2, (this.map.top + this.map.bottom) / 2);
     if (hasPlayer) this.survivors.push(this.player);
-    if (mode === "arena") this.setOrbs(this.player, ARENA.startOrbs);
+    if (mode === "arena") this.player.setOrbs(ARENA.startOrbs);
     else this.events.push({ type: "waveStart", wave: 1, isBoss: false });
     for (let i = 0; i < bots; i++) this.addBot();
   }
@@ -241,10 +239,7 @@ export class Simulation {
   enter(survivor: Survivor, orbs: number = ARENA.startOrbs): void {
     const { x, y } = this.findQuietPlace(survivor);
     survivor.reset(x, y);
-    this.setOrbs(survivor, orbs);
-    // Bots that join with more orbs do not get a level-up for each.
-    survivor.perksOwed = 0;
-    survivor.perkChoices = [];
+    survivor.setOrbs(orbs);
     survivor.health = survivor.maxHealth;
     survivor.shieldMs = survivor.invulnerableMs = ARENA.shieldMs;
   }
@@ -362,7 +357,8 @@ export class Simulation {
   }
 
   /** Takes one of the offered perks. Returns false if it was not on offer. */
-  choosePerk(id: PerkId, survivor = this.player): boolean {
+  choosePerk(id: PerkId): boolean {
+    const survivor = this.player;
     if (this.isOver || !survivor.isAlive || !survivor.perkChoices.includes(id)) return false;
     survivor.perkChoices = [];
     const { perks } = survivor;
@@ -380,17 +376,9 @@ export class Simulation {
         );
       }
     }
-    if (this.mode === "arena") this.offerPerk(survivor);
-    // Endless pauses for the choice, so players need a moment to find their bearings.
-    else survivor.invulnerableMs = Math.max(survivor.invulnerableMs, PERK_GRACE_MS);
+    // The game pauses for the choice, so players need a moment to find their bearings.
+    survivor.invulnerableMs = Math.max(survivor.invulnerableMs, PERK_GRACE_MS);
     return true;
-  }
-
-  /** In Arena every new level brings a choice, without stopping the fight. */
-  private offerPerk(survivor: Survivor): void {
-    if (survivor.perksOwed === 0 || survivor.perkChoices.length > 0) return;
-    survivor.perksOwed -= 1;
-    survivor.perkChoices = offerPerks(survivor.perks, this.random);
   }
 
   addPickup(kind: PickupKind, x: number, y: number): Pickup {
@@ -496,7 +484,7 @@ export class Simulation {
     survivor.moving = length > 0;
     if (length > 0) {
       // Dividing by the length keeps diagonal movement at the same speed.
-      const speed = PLAYER.speed * (1 + perks.speed * PERKS.speed.amount) * growthAt(survivor.level).speed;
+      const speed = PLAYER.speed * (1 + perks.speed * PERKS.speed.amount) * this.growthOf(survivor).speed;
       const step = (speed * (deltaMs - dashing)) / 1000 / length;
       this.slide(survivor, moveX * step, moveY * step);
     }
@@ -529,7 +517,7 @@ export class Simulation {
       const damage =
         weapon.bulletDamage *
         (1 + perks.damage * PERKS.damage.amount) *
-        growthAt(survivor.level).damage *
+        this.growthOf(survivor).damage *
         (powerUps.doubleDamage > 0 ? PICKUP_RULES.damageMultiplier : 1);
       for (let i = 0; i < weapon.pellets; i++) {
         // Bullets start at the survivor's center so zombies pressed against them can be hit.
@@ -655,7 +643,7 @@ export class Simulation {
 
   private credit(survivor: Survivor, points: number): void {
     survivor.score.addKill(points);
-    if (survivor.score.combo % COMBO.step > 0) return;
+    if (survivor.score.combo === 0 || survivor.score.combo % COMBO.step > 0) return;
     this.events.push({ type: "combo", count: survivor.score.combo, by: survivor.id });
   }
 
@@ -674,15 +662,8 @@ export class Simulation {
     });
   }
 
-  private setOrbs(survivor: Survivor, orbs: number): void {
-    survivor.setOrbs(orbs);
-    const { level, bestLevel, id } = survivor;
-    if (level <= bestLevel) return;
-    survivor.bestLevel = level;
-    survivor.heal(ARENA.levelUpHeal);
-    survivor.perksOwed += level - bestLevel;
-    this.offerPerk(survivor);
-    this.events.push({ type: "levelUp", level, by: id });
+  private growthOf({ orbs }: Survivor): ReturnType<typeof growthAt> {
+    return growthAt(orbs);
   }
 
   addOrb(x: number, y: number, value: number): Orb {
@@ -753,7 +734,8 @@ export class Simulation {
     });
     for (const [survivor, value] of collected) {
       this.events.push({ type: "orb", by: survivor.id });
-      this.setOrbs(survivor, survivor.orbs + value);
+      survivor.setOrbs(survivor.orbs + value);
+      survivor.heal(value * ARENA.healPerOrb);
     }
   }
 
@@ -1039,13 +1021,13 @@ export class Simulation {
       return;
     }
     const killer = this.survivors.find((other) => other.id === byId);
-    if (killer) this.credit(killer, ARENA.rivalPoints + ARENA.rivalPointsPerLevel * survivor.level);
+    if (killer) this.credit(killer, 0);
     this.events.push({ type: "died", x, y, by, name, killer: killer?.name ?? "", killerId: killer?.id ?? 0 });
     this.dropPile(survivor);
     survivor.respawnMs = ARENA.botRespawnMs;
   }
 
-  /** Arena: zombies never stop coming, and are tougher around survivors of a high level. */
+  /** Arena: zombies never stop coming, and are tougher around survivors with many orbs. */
   private updateHorde(deltaMs: number): void {
     this.bossMs -= deltaMs;
     this.untilSpawnMs -= deltaMs;
@@ -1056,7 +1038,7 @@ export class Simulation {
     const wantsBoss = this.bossMs <= 0 && !this.boss;
     if (!wantsBoss && this.zombies.length >= ARENA.maxZombies) return;
     const near = alive[Math.floor(this.random() * alive.length)];
-    const wave = 1 + Math.floor((near.level - 1) * ARENA.wavePerLevel);
+    const wave = 1 + Math.floor(growthShare(near.orbs) * (ARENA.hardestWave - 1));
     const position = this.findSpawn(near);
     if (!position) return;
     if (wantsBoss) {

@@ -140,7 +140,6 @@ export class GameView {
     this.numbers.clear();
     this.pickups.clear();
     this.threats.clear();
-    this.orbs.clear();
     this.setZoom(1);
     this.shake = 0;
     this.follow(sim);
@@ -218,9 +217,6 @@ export class GameView {
         this.effects.explode(event.x, event.y);
         if (!this.calm.matches) this.shake = Math.max(this.shake, 0.8);
         break;
-      case "levelUp":
-        if (event.by === this.me) this.orbs.celebrate();
-        break;
       case "pickup":
         if (event.kind === "nuke" && event.by === this.me && !this.calm.matches) this.shake = 2.5;
         break;
@@ -252,7 +248,7 @@ export class GameView {
     else this.placeCamera();
 
     this.shots.update(sim.bullets, this.camera, deltaMs);
-    this.orbs.update(sim.orbs, player, this.camera, deltaMs);
+    this.orbs.update(sim.orbs, this.camera, deltaMs);
     this.stage.ground.update(deltaMs, this.focus, this.calm.matches);
     this.placeSun();
     this.renderer.render(this.scene, this.camera);

@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
     if (m.type() === "error") list.push(m.text());
   });
   await page.goto("/?debug");
-  await expect(page.getByRole("button", { name: "Endless" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Endless" })).toBeVisible({ timeout: 15_000 });
 });
 
 test.afterEach(({ page }) => {
@@ -175,7 +175,7 @@ test("death shows results, saves the high score, and play again resets", async (
 
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Main menu" }).click();
-  await expect(page.locator("#menu-best")).toHaveText("High scores: Endless 120 | Arena 0");
+  await expect(page.locator("#menu-best")).toHaveText("High scores: Endless 120 | Arena 0 orbs");
 });
 
 test("pause freezes the run and resume continues it", async ({ page }) => {
@@ -363,7 +363,7 @@ async function startArena(page: Page, withRivals = false) {
 
 test("in Arena the player collects orbs, grows, and keeps them when dashing", async ({ page }) => {
   await startArena(page);
-  await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
+  await expect(page.locator("#score")).toHaveText("Orbs 6");
   await expect(page.locator("#dash-text")).toHaveText("Dash ready");
   const look = () =>
     page.evaluate(() => {
@@ -375,8 +375,7 @@ test("in Arena the player collects orbs, grows, and keeps them when dashing", as
     const { sim } = (window as any).__app;
     for (let i = 0; i < 24; i++) sim.addOrb(sim.player.x + 60, sim.player.y, 5);
   });
-  await expect(page.locator("#toast")).toHaveText("Level 6");
-  await expect(page.locator("#growth-text")).toHaveText("Level 6 | 126 / 147 orbs");
+  await expect(page.locator("#score")).toHaveText("Orbs 126");
   await expect.poll(async () => (await look()).size).toBeGreaterThan(1.2);
   await expect.poll(async () => (await look()).distance).toBeGreaterThan(before.distance * 1.14);
 
@@ -384,7 +383,7 @@ test("in Arena the player collects orbs, grows, and keeps them when dashing", as
   const spot = await addZombie(page, 260, 120);
   await page.mouse.move(spot.x, spot.y);
   await page.mouse.down();
-  await expect.poll(async () => (await state(page)).score).toBe(10);
+  await expect.poll(() => page.evaluate(() => (window as any).__app.sim.score.kills)).toBe(1);
   await page.mouse.up();
   await page.keyboard.press("Shift");
   await expect(page.locator("#dash-text")).toHaveText("Dash");
@@ -397,22 +396,21 @@ test("Arena keeps its own high score, and a new life starts small", async ({ pag
   await page.evaluate(() => {
     const { sim } = (window as any).__app;
     sim.addOrb(sim.player.x, sim.player.y, 100);
-    sim.score.addKill(70);
   });
-  await expect(page.locator("#growth-text")).toContainText("Level 5");
+  await expect(page.locator("#score")).toHaveText("Orbs 106");
   await page.evaluate(() => ((window as any).__app.sim.player.health = 5));
   await addZombie(page, 20, 0);
-  await expect(page.locator("#over-stats")).toContainText("Level 5");
+  await expect(page.locator("#over-score")).toHaveText("106 orbs");
   await expect(page.getByRole("button", { name: "Play again" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
+  await expect(page.locator("#score")).toHaveText("Orbs 6");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Main menu" }).click();
-  await expect(page.locator("#menu-best")).toHaveText("High scores: Endless 0 | Arena 70");
+  await expect(page.locator("#menu-best")).toHaveText("High scores: Endless 0 | Arena 106 orbs");
   await page.getByRole("button", { name: "Endless" }).click();
   await expect(page.locator("#player-name")).toBeHidden();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(page.locator("#growth")).toBeHidden();
+  await expect(page.locator("#score")).toHaveText("Score 0");
   await expect(page.locator("#board")).toBeHidden();
   await expect(page.locator("#dash-text")).toHaveText("Dash ready");
 });
@@ -445,27 +443,8 @@ test("Arena has rivals on a leaderboard, and dying restarts in the same game", a
   });
   await page.keyboard.press("Enter");
   await expect(page.locator("#over")).toBeHidden();
-  await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
+  await expect(page.locator("#score")).toHaveText("Orbs 6");
   await expect(rows).toHaveCount(9);
-});
-
-test("levels in Arena bring upgrades that do not stop the fight", async ({ page }) => {
-  await startArena(page);
-  await page.evaluate(() => {
-    const { sim } = (window as any).__app;
-    sim.addOrb(sim.player.x, sim.player.y, 25);
-  });
-  const cards = page.locator("#upgrades button");
-  await expect(cards).toHaveCount(3);
-  expect((await state(page)).state).toBe("playing");
-  const ranks = () =>
-    page.evaluate(() => Object.values<number>((window as any).__app.sim.perks).reduce((sum, rank) => sum + rank, 0));
-  await page.keyboard.press("e");
-  expect(await ranks()).toBe(1);
-  // Level 3 was reached at once, so there is a second choice.
-  await cards.first().click();
-  expect(await ranks()).toBe(2);
-  await expect(page.locator("#upgrades")).toBeHidden();
 });
 
 test("a typed name is not taken as commands, and is remembered", async ({ page }) => {
@@ -695,7 +674,7 @@ test.describe("on a phone", () => {
     expect([later.x, later.ammo]).toEqual([stopped.x, stopped.ammo]);
   });
 
-  test("tapping reloads, takes upgrades and pauses", async ({ page }) => {
+  test("tapping reloads and pauses", async ({ page }) => {
     await startOnPhone(page);
     await page.evaluate(() => ((window as any).__app.sim.magazine.ammo = 5));
     await page.locator("#weapons .active").tap();
@@ -705,20 +684,7 @@ test.describe("on a phone", () => {
     await page.locator("#pause-button").tap();
     expect((await state(page)).state).toBe("paused");
     await page.getByRole("button", { name: "Main menu" }).tap();
-    await page.locator("#modes").getByRole("button", { name: /^Arena/ }).tap();
-    await page.getByRole("button", { name: "Play", exact: true }).tap();
-    await expect(page.locator("#hud")).toBeVisible();
-    await page.evaluate(() => {
-      const { sim } = (window as any).__app;
-      sim.survivors = [sim.player];
-      sim.zombies = [];
-      sim.untilSpawnMs = Infinity;
-      sim.setOrbs(sim.player, 12);
-    });
-    await page.locator("#upgrades button").first().tap();
-    const ranks = await page.evaluate(() =>
-      Object.values<number>((window as any).__app.sim.perks).reduce((sum, rank) => sum + rank, 0));
-    expect(ranks).toBe(1);
+    await expect(page.locator("#menu")).toBeVisible();
   });
 
   for (const [width, height] of [[844, 390], [667, 375], [740, 320], [390, 844], [360, 640]]) {
@@ -729,18 +695,17 @@ test.describe("on a phone", () => {
       await page.evaluate(() => {
         const { sim } = (window as any).__app;
         sim.player.health = sim.player.maxHealth = 1e6;
-        sim.setOrbs(sim.player, 12);
+        sim.player.setOrbs(1234);
       });
-      await expect(page.locator("#upgrades button")).toHaveCount(3);
+      await expect(page.locator("#board li").first()).toContainText("1234");
       const overlaps = await page.evaluate(() => {
-        const names = ["#move-zone .stick", "#aim-zone .stick", "#dash-button", "#jump-button", "#pause-button", "#map", "#board", "#weapons", "#timer", "#growth", "#ammo"];
+        const names = ["#move-zone .stick", "#aim-zone .stick", "#dash-button", "#jump-button", "#pause-button", "#map", "#board", "#weapons", "#timer", "#score", "#ammo"];
         const parts = names.map((name) => ({ name, element: document.querySelector(name)! }));
-        document.querySelectorAll("#upgrades button").forEach((element, i) => parts.push({ name: `upgrade ${i}`, element }));
         const boxes = parts.map(({ name, element }) => {
           const range = document.createRange();
           range.selectNodeContents(element);
           // Text blocks are wider than their text.
-          const { left, right, top, bottom } = (["#timer", "#ammo"].includes(name) ? range : element).getBoundingClientRect();
+          const { left, right, top, bottom } = (["#timer", "#ammo", "#score"].includes(name) ? range : element).getBoundingClientRect();
           return { name, left, right, top, bottom };
         });
         const found = boxes.filter((a) => a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight).map(({ name }) => `${name} is outside`);

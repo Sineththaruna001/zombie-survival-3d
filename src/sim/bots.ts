@@ -1,4 +1,4 @@
-import { ARENA, BOT_NAMES, PERKS, type PerkId } from "../config/gameConfig";
+import { ARENA, BOT_NAMES } from "../config/gameConfig";
 import type { Point } from "./geometry";
 import type { Simulation, Zombie } from "./Simulation";
 import type { Survivor } from "./Survivor";
@@ -35,13 +35,6 @@ export function pickBotName(taken: readonly string[], random: () => number): str
   return free[Math.floor(random() * free.length)] ?? "Drifter";
 }
 
-export function pickBotPerk(choices: readonly PerkId[], random: () => number): PerkId {
-  // Bots like perks that last in a fight.
-  const best = choices.filter((id) => id === "health" || id === "damage" || id === "regen");
-  const list = best.length > 0 && random() < 0.6 ? best : choices;
-  return list[Math.floor(random() * list.length)] ?? (Object.keys(PERKS)[0] as PerkId);
-}
-
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Decides a few times a second where to go and what to shoot, and turns the aim every frame. */
@@ -68,7 +61,6 @@ export function runBot(sim: Simulation, bot: Survivor, brain: Brain, deltaMs: nu
 }
 
 function think(sim: Simulation, bot: Survivor, brain: Brain, random: () => number): void {
-  if (bot.perkChoices.length > 0) sim.choosePerk(pickBotPerk(bot.perkChoices, random), bot);
   const isWeak = bot.health < bot.maxHealth * 0.35;
 
   // Step back from anything too close.
@@ -105,7 +97,7 @@ function think(sim: Simulation, bot: Survivor, brain: Brain, random: () => numbe
   }
   // Leaves much stronger survivors alone, unless they started it.
   const wantsFight = rival !== null && (
-    (rival.id === bot.lastHitBy && !isWeak) || (brain.aggression > 0.5 && rival.level <= bot.level + 2 && rivalDistance < 120 + brain.aggression * 200)
+    (rival.id === bot.lastHitBy && !isWeak) || (brain.aggression > 0.5 && rival.orbs <= bot.orbs * 1.5 + 25 && rivalDistance < 120 + brain.aggression * 200)
   );
   brain.target = wantsFight && (zombieDistance > 130 || !zombie) ? rival : zombie;
   if (rival && isWeak && rivalDistance > 0) {

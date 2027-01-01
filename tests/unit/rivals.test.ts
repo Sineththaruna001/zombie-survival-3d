@@ -70,7 +70,7 @@ describe("rivals", () => {
     expect(rival.shieldMs).toBe(0);
   });
 
-  it("leave a pile of orbs and points when they die", () => {
+  it("leave a pile of orbs when they die", () => {
     const { sim, rival } = duel(600);
     rival.setOrbs(100);
     rival.health = 1;
@@ -78,7 +78,7 @@ describe("rivals", () => {
     expect(events).toContainEqual(expect.objectContaining({ type: "died", by: rival.id, killerId: sim.player.id, name: "Rival" }));
     expect(sim.orbs.reduce((sum, { value }) => sum + value, 0)).toBe(100 * ARENA.pileShare);
     expect(sim.orbs.length).toBeLessThanOrEqual(ARENA.pilePieces);
-    expect(sim.score.score).toBeGreaterThan(ARENA.rivalPoints);
+    expect(sim.score.kills).toBe(1);
     expect(sim.isOver).toBe(false);
   });
 
@@ -107,7 +107,7 @@ describe("rivals", () => {
     player.setOrbs(300);
     player.health = 0;
     sim.enter(player);
-    expect([player.level, player.orbs, player.health, player.weapon]).toEqual([1, ARENA.startOrbs, 100, "pistol"]);
+    expect([player.size, player.orbs, player.health, player.weapon]).toEqual([1, ARENA.startOrbs, 100, "pistol"]);
     expect(player.shieldMs).toBe(ARENA.shieldMs);
   });
 });
@@ -121,13 +121,13 @@ describe("computer rivals", () => {
     for (let t = 0; t < 90_000; t += FRAME) {
       for (const event of sim.update(FRAME)) seen.add(event.type);
       for (const bot of sim.survivors) {
-        best = Math.max(best, bot.level);
+        best = Math.max(best, bot.orbs);
         if (!bot.isAlive) continue;
         expect(bot.x >= left && bot.x <= right && bot.y >= top && bot.y <= bottom).toBe(true);
       }
     }
-    for (const type of ["shoot", "kill", "orb", "levelUp", "died"]) expect(seen, type).toContain(type);
-    expect(best).toBeGreaterThan(4);
+    for (const type of ["shoot", "kill", "orb", "died"]) expect(seen, type).toContain(type);
+    expect(best).toBeGreaterThan(80);
     expect(sim.survivors).toHaveLength(9);
     expect(sim.zombies.length).toBeLessThanOrEqual(ARENA.maxZombies + 1);
     expect(new Set(sim.survivors.map(({ name }) => name)).size).toBe(9);

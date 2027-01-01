@@ -1,12 +1,12 @@
 import {
-  CHARACTER_ORDER, PERKS, WEAPON_ORDER, ZOMBIES,
-  type CharacterId, type PerkId, type PickupKind, type WeaponId, type ZombieKind
+  CHARACTER_ORDER, WEAPON_ORDER, ZOMBIES,
+  type CharacterId, type PickupKind, type WeaponId, type ZombieKind
 } from "../config/gameConfig";
 import type { GameEvent, Zombie } from "../sim/Simulation";
 import { isRude } from "./names";
 
 /** Raise this when messages change, so old pages are told to reload. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const SOCKET_PATH = "/ws";
 export const NAME_LENGTH = 14;
 /** Someone whose connection is lost keeps their place this long. */
@@ -15,14 +15,12 @@ export const AWAY_MS = 30_000;
 export const SNAPSHOT_MS = 50;
 
 const ZOMBIE_KINDS = Object.keys(ZOMBIES) as ZombieKind[];
-const PERK_IDS = Object.keys(PERKS) as PerkId[];
 
 export type Action =
   | { a: "dash"; x: number; y: number }
   | { a: "jump" }
   | { a: "reload" }
-  | { a: "weapon"; id: WeaponId }
-  | { a: "perk"; id: PerkId };
+  | { a: "weapon"; id: WeaponId };
 
 export type ClientMessage =
   /** With `room` the player joins that game, and with `key` takes their old place in it again. */
@@ -54,11 +52,9 @@ export interface OwnState {
   /** Changes with every new life. */
   life: number;
   ammo: [number, number, boolean][];
-  perks: number[];
-  choices: PerkId[];
   power: [number, number];
-  /** points, kills, combo, best combo, combo time left, time alive */
-  score: [number, number, number, number, number, number];
+  kills: number;
+  elapsedMs: number;
 }
 
 export interface Snapshot {
@@ -143,7 +139,5 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (act.a === "dash" && isNumber(act.x) && isNumber(act.y)) return { t: "act", act: { a: "dash", x: axis(act.x), y: axis(act.y) } };
   const weapon = WEAPON_ORDER.find((id) => id === act.id);
   if (act.a === "weapon" && weapon) return { t: "act", act: { a: "weapon", id: weapon } };
-  const perk = PERK_IDS.find((id) => id === act.id);
-  if (act.a === "perk" && perk) return { t: "act", act: { a: "perk", id: perk } };
   return null;
 }

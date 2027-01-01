@@ -1,8 +1,7 @@
 import {
-  ARENA, BOSS, CHARACTER_ORDER, CHARACTERS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS,
+  BOSS, CHARACTER_ORDER, CHARACTERS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS,
   type CharacterId, type PerkId
 } from "../config/gameConfig";
-import { levelProgress, orbsForLevel } from "../sim/growth";
 import type { Simulation } from "../sim/Simulation";
 import { Minimap } from "./Minimap";
 import { formatTime } from "../utils/format";
@@ -56,17 +55,12 @@ export class GameUI {
   private readonly hurt = find("hurt");
   private readonly blast = find("blast");
   private readonly dashBar = find("dash-bar");
-  private readonly growth = find("growth");
-  private readonly growthBar = find("growth-bar");
   private readonly board = find("board");
-  private readonly upgrades = find("upgrades");
   private readonly map = find("map");
   private readonly news = find("news");
   private readonly nameBox = find<HTMLInputElement>("player-name");
   private readonly minimap = new Minimap(find<HTMLCanvasElement>("map"));
   private boardLeftMs = 0;
-  /** The offered upgrades that are on screen now. */
-  private shownUpgrades = "";
   private readonly toast = find("toast");
   private readonly lowHealth = find("low-health");
   private readonly combo = find("combo");
@@ -92,8 +86,6 @@ export class GameUI {
     this.nameBox.addEventListener("input", () => (find("name-note").hidden = true));
     document.addEventListener("click", (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>("button[data-action]");
-      // Space must jump, not press the button again.
-      if (button?.dataset.action === "upgrade") button.blur();
       if (button?.dataset.action) onAction(button.dataset.action, button.dataset.value);
     });
     // In a fight the other thumb is already on the screen, and then browsers send no clicks.
@@ -189,10 +181,12 @@ export class GameUI {
     const { score, wave, mode, player } = sim;
     const isArena = mode === "arena";
     find("over-title").textContent = killer ? `${killer} got you` : "You died";
-    find("over-score").textContent = `Score ${score.score}`;
-    find("over-stats").textContent = `${isArena ? `Level ${player.level} | ${player.orbs} orbs` : `Wave ${wave}`} | Survived ${formatTime(score.elapsedMs)} | Kills ${score.kills} | Best combo ${score.bestCombo}`;
+    find("over-score").textContent = isArena ? `${player.orbs} orbs` : `Score ${score.score}`;
+    find("over-stats").textContent = [
+      isArena ? "" : `Wave ${wave}`, `Survived ${formatTime(score.elapsedMs)}`, `Kills ${score.kills}`, isArena ? "" : `Best combo ${score.bestCombo}`
+    ].filter(Boolean).join(" | ");
     const best = find("over-best");
-    best.textContent = isRecord ? "New high score!" : `High score ${score.highScore}`;
+    best.textContent = isRecord ? "New high score!" : `High score ${score.highScore}${isArena ? " orbs" : ""}`;
     best.classList.toggle("record", isRecord);
 
     const buttons = [...this.screens.over.querySelectorAll("button")];
@@ -252,7 +246,7 @@ export class GameUI {
   }
 
   setHighScores(endless: number, arena: number): void {
-    find("menu-best").textContent = `High scores: Endless ${endless} | Arena ${arena}`;
+    find("menu-best").textContent = `High scores: Endless ${endless} | Arena ${arena} orbs`;
   }
 
   setMusic(on: boolean): void {
@@ -291,14 +285,10 @@ export class GameUI {
       this.text("combo-multiplier", score.multiplier > 1 ? `Score x${score.multiplier}` : "");
     }
     this.updateDash(sim);
-    for (const element of [this.growth, this.board, this.map]) element.hidden = !isArena;
-    this.updateUpgrades(isArena && player.isAlive ? sim : null);
+    for (const element of [this.board, this.map]) element.hidden = !isArena;
     if (isArena) {
       this.updateBoard(sim, deltaMs);
       this.minimap.update(sim, deltaMs);
-      this.growthBar.style.transform = `scaleX(${levelProgress(player.orbs)})`;
-      const goal = player.level < ARENA.maxLevel ? ` / ${orbsForLevel(player.level + 1)}` : "";
-      this.text("growth-text", `Level ${player.level} | ${player.orbs}${goal} orbs`);
     }
     this.text("ammo", magazine.reloading ? "Reloading..." : `Ammo ${magazine.ammo} / ${magazine.size}`);
     for (const { id, slot, ammo } of this.slots) {
@@ -321,7 +311,7 @@ export class GameUI {
     );
     this.bossPanel.hidden = !boss;
     if (boss) this.bossBar.style.transform = `scaleX(${boss.health / boss.maxHealth})`;
-    this.text("score", `Score ${score.score}`);
+    this.text("score", `${isArena ? "Orbs" : "Score"} ${score.score}`);
     this.text("best", `Best ${Math.max(score.score, score.highScore)}`);
   }
 
@@ -350,28 +340,6 @@ export class GameUI {
         cell(String(survivor.orbs), "orbs")
       );
       return row;
-    }));
-  }
-
-  /** Upgrades to choose while the fight goes on. */
-  private updateUpgrades(sim: Simulation | null): void {
-    const choices = sim?.perkChoices ?? [];
-    const key = choices.map((id) => id + sim!.perks[id]).join();
-    if (key === this.shownUpgrades) return;
-    this.shownUpgrades = key;
-    this.upgrades.hidden = choices.length === 0;
-    this.upgrades.replaceChildren(...choices.map((id, i) => {
-      const button = document.createElement("button");
-      button.dataset.action = "upgrade";
-      button.dataset.value = id;
-      button.tabIndex = -1;
-      for (const line of [PERKS[id].name, PERKS[id].description]) {
-        const span = document.createElement("span");
-        span.textContent = line;
-        button.append(span);
-      }
-      button.firstElementChild?.prepend(keyHint(`${"QEF"[i]}  `));
-      return button;
     }));
   }
 

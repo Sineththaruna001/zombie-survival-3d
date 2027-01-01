@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { ARENA, PERKS, WEAPON_ORDER, type CharacterId, type PerkId } from "../src/config/gameConfig";
+import { ARENA, WEAPON_ORDER, type CharacterId } from "../src/config/gameConfig";
 import {
   AWAY_MS, round, roundAngle, SNAPSHOT_MS, weaponIndex, zombieRow,
   type ClientMessage, type SentEvent, type ServerMessage, type WhoRow
@@ -16,7 +16,6 @@ const MAX_STEP_MS = 50;
 /** Players are told about things this close, a little more than the biggest player can see. */
 const NEAR_X = 1250;
 const NEAR_Y = 950;
-const PERK_IDS = Object.keys(PERKS) as PerkId[];
 
 /** Without news from a player for this long, they stop walking and shooting. */
 const QUIET_MS = 700;
@@ -147,8 +146,7 @@ export class Room {
       }
       else if (act.a === "jump") sim.jump(survivor);
       else if (act.a === "reload") sim.reload(survivor);
-      else if (act.a === "weapon") sim.selectWeapon(act.id, survivor);
-      else sim.choosePerk(act.id, survivor);
+      else sim.selectWeapon(act.id, survivor);
     }
   }
 
@@ -227,10 +225,9 @@ export class Room {
           const { ammo, size, reloading } = me.magazines[id];
           return [ammo, size, reloading];
         }),
-        perks: PERK_IDS.map((id) => me.perks[id]),
-        choices: me.perkChoices,
         power: [Math.round(me.powerUps.rapidFire), Math.round(me.powerUps.doubleDamage)],
-        score: [score.score, score.kills, score.combo, score.bestCombo, Math.round(score.comboLeftMs), Math.round(score.elapsedMs)]
+        kills: score.kills,
+        elapsedMs: Math.round(score.elapsedMs)
       },
       survivors: sim.survivors.map((s) => [
         s.id, round(s.x), round(s.y), roundAngle(s.angle), s.health, s.maxHealth, s.orbs, weaponIndex(s.weapon), s.moving ? 1 : 0,

@@ -1,31 +1,19 @@
 import { ARENA } from "../config/gameConfig";
 
-/** Orbs needed to be this level. Each level needs more than the last. */
-export function orbsForLevel(level: number): number {
-  return Math.round(ARENA.orbsPerLevel * (level - 1) ** ARENA.levelCurve);
+/** How far someone with this many orbs has grown, from 0 for a new survivor to 1. */
+export function growthShare(orbs: number): number {
+  const { startOrbs, fullOrbs, growthCurve } = ARENA;
+  const share = (orbs - startOrbs) / (fullOrbs - startOrbs);
+  return Math.min(1, Math.max(0, share)) ** growthCurve;
 }
 
-export function levelFor(orbs: number): number {
-  let level = 1;
-  while (level < ARENA.maxLevel && orbs >= orbsForLevel(level + 1)) level++;
-  return level;
-}
-
-/** How far it is to the next level, from 0 to 1. Always 1 at the highest level. */
-export function levelProgress(orbs: number): number {
-  const level = levelFor(orbs);
-  if (level === ARENA.maxLevel) return 1;
-  const from = orbsForLevel(level);
-  return (orbs - from) / (orbsForLevel(level + 1) - from);
-}
-
-/** What a player of this level is like, compared with level 1. */
-export function growthAt(level: number): { size: number; damage: number; speed: number; extraHealth: number } {
-  const step = level - 1;
+/** What a survivor with this many orbs is like, compared with a new one. */
+export function growthAt(orbs: number): { size: number; damage: number; speed: number; extraHealth: number } {
+  const share = growthShare(orbs);
   return {
-    size: 1 + step * ARENA.sizePerLevel,
-    damage: 1 + step * ARENA.damagePerLevel,
-    speed: 1 - step * ARENA.slowerPerLevel,
-    extraHealth: step * ARENA.healthPerLevel
+    size: 1 + share * ARENA.extraSize,
+    damage: 1 + share * ARENA.extraDamage,
+    speed: 1 - share * ARENA.lostSpeed,
+    extraHealth: Math.round(share * ARENA.extraHealth)
   };
 }

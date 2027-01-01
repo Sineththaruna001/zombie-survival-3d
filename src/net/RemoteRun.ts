@@ -1,4 +1,4 @@
-import { PERKS, SPIT, WEAPON_ORDER, WEAPONS, type CharacterId, type PerkId, type WeaponId } from "../config/gameConfig";
+import { SPIT, WEAPON_ORDER, WEAPONS, type CharacterId, type WeaponId } from "../config/gameConfig";
 import { Simulation, type Bullet, type GameEvent, type Zombie } from "../sim/Simulation";
 import { Survivor, type Controls } from "../sim/Survivor";
 import {
@@ -16,7 +16,6 @@ const SILENCE_MS = 4000;
 const RETRY_MS = 1000;
 /** A try that gets no answer for this long is given up. */
 const TRY_MS = 5000;
-const PERK_IDS = Object.keys(PERKS) as PerkId[];
 
 export interface RemoteHandlers {
   onReady: () => void;
@@ -68,7 +67,6 @@ export class RemoteRun {
   private history: { seq: number; x: number; y: number }[] = [];
   /** The server hears about a new weapon a little later, so ignore its old answer meanwhile. */
   private weaponHoldMs = 0;
-  private choiceHoldMs = 0;
 
   /** With `room` the player joins that game, otherwise any. */
   constructor(private name: string, private character: CharacterId, room: string | undefined, private readonly handlers: RemoteHandlers) {
@@ -140,7 +138,6 @@ export class RemoteRun {
     }
     this.clock += deltaMs;
     this.weaponHoldMs = Math.max(0, this.weaponHoldMs - deltaMs);
-    this.choiceHoldMs = Math.max(0, this.choiceHoldMs - deltaMs);
     const events = this.advance();
 
     player.controls = controls;
@@ -181,14 +178,6 @@ export class RemoteRun {
   cycleWeapon(step: 1 | -1): void {
     const count = WEAPON_ORDER.length;
     this.selectWeapon(WEAPON_ORDER[(WEAPON_ORDER.indexOf(this.sim.weapon) + step + count) % count]);
-  }
-
-  choosePerk(id: PerkId): boolean {
-    if (!this.sim.perkChoices.includes(id)) return false;
-    this.sim.player.perkChoices = [];
-    this.choiceHoldMs = 400;
-    this.act({ a: "perk", id });
-    return true;
   }
 
   respawn(name: string, character: CharacterId): void {
@@ -273,11 +262,8 @@ export class RemoteRun {
     Object.assign(me, { health, maxHealth, invulnerableMs, shieldMs });
     if (this.weaponHoldMs === 0) me.weapon = WEAPON_ORDER[weapon];
     own.ammo.forEach(([ammo, size, reloading], i) => me.magazines[WEAPON_ORDER[i]].sync(ammo, size, reloading));
-    PERK_IDS.forEach((id, i) => (me.perks[id] = own.perks[i]));
-    if (this.choiceHoldMs === 0) me.perkChoices = own.choices;
     [me.powerUps.rapidFire, me.powerUps.doubleDamage] = own.power;
-    const [score, kills, combo, bestCombo, comboLeftMs, elapsedMs] = own.score;
-    Object.assign(me.score, { score, kills, combo, bestCombo, comboLeftMs, elapsedMs });
+    Object.assign(me.score, { kills: own.kills, elapsedMs: own.elapsedMs });
 
     const then = this.history.find(({ seq }) => seq === own.ack);
     if (!then) return;

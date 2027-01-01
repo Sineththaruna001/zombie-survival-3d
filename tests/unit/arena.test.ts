@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ARENA, DASH, ORBS, PLAYER, WEAPONS, ZOMBIES, type GameMode, type ZombieKind } from "../../src/config/gameConfig";
-import { growthAt, levelFor, levelProgress, orbsForLevel } from "../../src/sim/growth";
+import { growthAt, growthShare } from "../../src/sim/growth";
 import { Simulation, type Controls, type GameEvent } from "../../src/sim/Simulation";
 
 const FRAME = 1000 / 60;
@@ -26,29 +26,25 @@ function feed(sim: Simulation, value: number): GameEvent[] {
   return run(sim, FRAME);
 }
 
-describe("levels", () => {
-  it("cost more orbs each time, up to the highest", () => {
-    let last = 0;
-    for (let level = 2; level <= ARENA.maxLevel; level++) {
-      const cost = orbsForLevel(level) - orbsForLevel(level - 1);
-      expect(cost).toBeGreaterThanOrEqual(last);
-      last = cost;
-      expect(levelFor(orbsForLevel(level))).toBe(level);
-      expect(levelFor(orbsForLevel(level) - 1)).toBe(level - 1);
-      expect(levelProgress(orbsForLevel(level) - 1)).toBeLessThan(1);
+describe("growing", () => {
+  it("is smooth, and stops at some point", () => {
+    expect(growthShare(ARENA.startOrbs)).toBe(0);
+    expect(growthShare(0)).toBe(0);
+    for (let orbs = ARENA.startOrbs; orbs < ARENA.fullOrbs; orbs++) {
+      const step = growthShare(orbs + 1) - growthShare(orbs);
+      expect(step).toBeGreaterThan(0);
+      expect(step).toBeLessThan(0.02);
     }
-    expect(levelFor(1e6)).toBe(ARENA.maxLevel);
-    expect(levelProgress(1e6)).toBe(1);
+    expect(growthShare(1e6)).toBe(1);
   });
 
-  it("make the player bigger, tougher and stronger, but slower", () => {
+  it("makes the player bigger, tougher and stronger, but slower", () => {
     const sim = newRun();
-    const events = feed(sim, 1000);
+    feed(sim, 1000);
     const { player } = sim;
-    const top = growthAt(ARENA.maxLevel);
-    expect(events).toContainEqual({ type: "levelUp", level: ARENA.maxLevel, by: sim.player.id });
-    expect(player.radius).toBeCloseTo(PLAYER.radius * top.size);
-    expect(player.maxHealth).toBe(PLAYER.maxHealth + top.extraHealth);
+    const top = growthAt(1e6);
+    expect(player.radius).toBeCloseTo(PLAYER.radius * (1 + ARENA.extraSize));
+    expect(player.maxHealth).toBe(PLAYER.maxHealth + ARENA.extraHealth);
     expect(player.health).toBe(player.maxHealth);
     // Gaps between obstacles are 100 wide.
     expect(player.radius * 2).toBeLessThan(80);
@@ -60,21 +56,26 @@ describe("levels", () => {
     expect(sim.bullets[0].damage).toBeCloseTo(WEAPONS.pistol.bulletDamage * top.damage);
   });
 
-  it("cannot be used to heal by shrinking and growing again", () => {
+  it("heals a little with every orb", () => {
     const sim = newRun();
-    feed(sim, orbsForLevel(2) - ARENA.startOrbs);
-    sim.player.health = 55;
-    for (let i = 0; i < 10; i++) {
-      sim.player.setOrbs(ARENA.startOrbs);
-      expect(sim.player.level).toBe(1);
-      run(sim, 600);
-      const events = feed(sim, orbsForLevel(2) - sim.player.orbs);
-      expect(sim.player.level).toBe(2);
-      expect(events.some((e) => e.type === "levelUp")).toBe(false);
-    }
-    expect(sim.player.health).toBeLessThanOrEqual(56);
-    expect(sim.player.maxHealth).toBe(PLAYER.maxHealth + ARENA.healthPerLevel);
+    sim.player.health = 50;
+    feed(sim, 10);
+    const grown = sim.player.maxHealth - PLAYER.maxHealth;
+    expect(sim.player.health).toBe(50 + grown + 10 * ARENA.healPerOrb);
+    expect(sim.player.perkChoices).toEqual([]);
   });
+});
+
+it("orbs are the only score in Arena", () => {
+  const sim = newRun();
+  for (let i = 0; i < 6; i++) sim.addZombie("walker", sim.player.x + 400, sim.player.y + i * 50);
+  sim.addPickup("nuke", sim.player.x, sim.player.y);
+  const events = run(sim, FRAME);
+  expect(sim.score.kills).toBe(6);
+  expect([sim.score.score, sim.score.combo]).toEqual([ARENA.startOrbs, 0]);
+  expect(events.some((e) => e.type === "combo")).toBe(false);
+  feed(sim, 20);
+  expect(sim.score.score).toBe(ARENA.startOrbs + 20);
 });
 
 describe("orbs", () => {
@@ -153,13 +154,13 @@ describe("dashing in Arena", () => {
   });
 });
 
-it("Endless has no orbs or levels", () => {
+it("Endless has no orbs or growing", () => {
   const sim = newRun("endless");
   const zombie = sim.addZombie("brute", sim.player.x + 200, sim.player.y);
   zombie.health = 1;
   run(sim, 900, { fire: true });
   sim.dash(1, 0);
   expect(sim.orbs).toHaveLength(0);
-  expect([sim.player.orbs, sim.player.level, sim.player.size]).toEqual([0, 1, 1]);
+  expect([sim.player.orbs, sim.player.size]).toEqual([0, 1]);
   expect(run(sim, FRAME).some((e) => e.type === "dash")).toBe(true);
 });

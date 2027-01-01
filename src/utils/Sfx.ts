@@ -8,7 +8,7 @@ export type SoundName =
   | "hit" | "kill" | "hurt" | "swing" | "reload" | "switch" | "dash" | "jump" | "land"
   | "pickup" | "nuke" | "waveStart" | "waveCleared"
   | "impact" | "spit" | "charge" | "explosion" | "combo" | "heartbeat" | "gameOver" | "click"
-  | "orb" | "levelUp";
+  | "orb";
 
 /** Sound effects synthesized with Web Audio, so no audio files are needed. */
 export class Sfx {
@@ -116,10 +116,6 @@ export class Sfx {
       case "orb":
         // Slightly different each time, because many come in a row.
         this.tone(context, "sine", 760 + Math.random() * 160, 1250, 0.07, 0.07);
-        break;
-      case "levelUp":
-        this.tone(context, "triangle", 330, 990, 0.45, 0.16);
-        this.tone(context, "sine", 660, 1980, 0.5, 0.07);
         break;
       case "nuke":
         this.burst(context, 0.3, 0.4, 500);

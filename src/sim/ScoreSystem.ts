@@ -8,6 +8,7 @@ export function loadHighScore(mode: GameMode = "endless"): number {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
+/** Points in Endless. In Arena the orbs are the score, see Survivor.setOrbs, and kills are only counted. */
 export class ScoreSystem {
   score = 0;
   kills = 0;
@@ -28,11 +29,12 @@ export class ScoreSystem {
   }
 
   addKill(points: number): void {
+    this.kills += 1;
+    if (this.mode === "arena") return;
     this.combo += 1;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.comboLeftMs = COMBO.windowMs;
     this.score += Math.round(points * this.multiplier);
-    this.kills += 1;
   }
 
   tick(deltaMs: number): void {
