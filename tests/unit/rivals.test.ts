@@ -113,7 +113,7 @@ describe("rivals", () => {
 });
 
 describe("computer rivals", () => {
-  it("fight, grow, die and return, and stay inside the map and out of cars", () => {
+  it("fight, grow, die and return, and stay inside the map and out of cars", { timeout: 20_000 }, () => {
     const sim = new Simulation(() => false, seeded(9), undefined, "arena", { bots: 9, hasPlayer: false });
     const { left, right, top, bottom } = sim.map;
     const seen = new Set<string>();

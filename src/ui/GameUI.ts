@@ -1,5 +1,5 @@
 import {
-  ARENA, ARENA_DASH_PERK, BOSS, CHARACTER_ORDER, CHARACTERS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS,
+  ARENA, BOSS, CHARACTER_ORDER, CHARACTERS, COMBO, LOW_HEALTH, PERKS, WEAPON_ORDER, WEAPONS,
   type CharacterId, type PerkId
 } from "../config/gameConfig";
 import { levelProgress, orbsForLevel } from "../sim/growth";
@@ -365,7 +365,7 @@ export class GameUI {
       button.dataset.action = "upgrade";
       button.dataset.value = id;
       button.tabIndex = -1;
-      for (const line of [PERKS[id].name, id === "dash" ? ARENA_DASH_PERK : PERKS[id].description]) {
+      for (const line of [PERKS[id].name, PERKS[id].description]) {
         const span = document.createElement("span");
         span.textContent = line;
         button.append(span);
@@ -375,15 +375,9 @@ export class GameUI {
     }));
   }
 
-  /** In Arena the bar fills with the orbs a dash costs, otherwise with time. */
+  /** The bar fills until the next dash is ready. */
   private updateDash(sim: Simulation): void {
-    const { player, dashCost } = sim;
-    if (dashCost > 0) {
-      const canPay = player.orbs >= dashCost;
-      this.dashBar.style.transform = `scaleX(${Math.min(1, player.orbs / dashCost)})`;
-      this.text("dash-text", `Dash ${canPay ? "costs" : "needs"} ${dashCost} ${dashCost === 1 ? "orb" : "orbs"}`);
-      return;
-    }
+    const { player } = sim;
     this.dashBar.style.transform = `scaleX(${1 - player.dashCooldownMs / sim.dashCooldownTotalMs})`;
     this.text("dash-text", player.dashCooldownMs === 0 ? "Dash ready" : "Dash");
   }

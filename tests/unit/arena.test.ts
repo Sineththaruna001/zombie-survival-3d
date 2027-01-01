@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARENA, ORBS, PLAYER, WEAPONS, ZOMBIES, type GameMode, type ZombieKind } from "../../src/config/gameConfig";
+import { ARENA, DASH, ORBS, PLAYER, WEAPONS, ZOMBIES, type GameMode, type ZombieKind } from "../../src/config/gameConfig";
 import { growthAt, levelFor, levelProgress, orbsForLevel } from "../../src/sim/growth";
 import { Simulation, type Controls, type GameEvent } from "../../src/sim/Simulation";
 
@@ -65,7 +65,7 @@ describe("levels", () => {
     feed(sim, orbsForLevel(2) - ARENA.startOrbs);
     sim.player.health = 55;
     for (let i = 0; i < 10; i++) {
-      sim.dash(1, 0);
+      sim.player.setOrbs(ARENA.startOrbs);
       expect(sim.player.level).toBe(1);
       run(sim, 600);
       const events = feed(sim, orbsForLevel(2) - sim.player.orbs);
@@ -131,37 +131,35 @@ describe("orbs", () => {
 });
 
 describe("dashing in Arena", () => {
-  it("costs orbs, more at higher levels, and needs enough of them", () => {
+  it("costs no orbs, but needs a pause", () => {
     const sim = newRun();
-    expect(sim.dashCost).toBe(ARENA.dashCost);
-    let dashes = 0;
-    for (let i = 0; i < 6; i++) {
+    sim.player.setOrbs(50);
+    const dashes = (ms: number) => {
       sim.dash(1, 0);
-      dashes += run(sim, ARENA.dashCooldownMs + 50).filter((e) => e.type === "dash").length;
-    }
-    expect(dashes).toBe(ARENA.startOrbs / ARENA.dashCost);
-    expect(sim.player.orbs).toBe(0);
-    feed(sim, 1000);
-    expect(sim.dashCost).toBe(ARENA.dashCost + ARENA.maxLevel - 1);
+      return run(sim, ms).filter((e) => e.type === "dash").length;
+    };
+    expect(dashes(500)).toBe(1);
+    expect(dashes(500)).toBe(0);
+    run(sim, DASH.cooldownMs);
+    expect(dashes(500)).toBe(1);
+    expect(sim.player.orbs).toBe(50);
   });
 
-  it("can shrink the player", () => {
+  it("works without any orbs", () => {
     const sim = newRun();
-    feed(sim, orbsForLevel(3) - ARENA.startOrbs);
-    expect(sim.player.level).toBe(3);
+    sim.player.setOrbs(0);
     sim.dash(1, 0);
-    expect(sim.player.level).toBe(2);
-    expect(sim.player.size).toBe(growthAt(2).size);
+    expect(run(sim, FRAME).some((e) => e.type === "dash")).toBe(true);
   });
 });
 
-it("Endless has no orbs, levels or dash cost", () => {
+it("Endless has no orbs or levels", () => {
   const sim = newRun("endless");
   const zombie = sim.addZombie("brute", sim.player.x + 200, sim.player.y);
   zombie.health = 1;
   run(sim, 900, { fire: true });
   sim.dash(1, 0);
   expect(sim.orbs).toHaveLength(0);
-  expect([sim.player.orbs, sim.player.level, sim.player.size, sim.dashCost]).toEqual([0, 1, 1, 0]);
+  expect([sim.player.orbs, sim.player.level, sim.player.size]).toEqual([0, 1, 1]);
   expect(run(sim, FRAME).some((e) => e.type === "dash")).toBe(true);
 });

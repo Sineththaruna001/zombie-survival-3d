@@ -361,10 +361,10 @@ async function startArena(page: Page, withRivals = false) {
   }, withRivals);
 }
 
-test("in Arena the player collects orbs, grows, and pays for dashes", async ({ page }) => {
+test("in Arena the player collects orbs, grows, and keeps them when dashing", async ({ page }) => {
   await startArena(page);
   await expect(page.locator("#growth-text")).toHaveText("Level 1 | 6 / 10 orbs");
-  await expect(page.locator("#dash-text")).toHaveText("Dash costs 3 orbs");
+  await expect(page.locator("#dash-text")).toHaveText("Dash ready");
   const look = () =>
     page.evaluate(() => {
       const { sim, view } = (window as any).__app;
@@ -387,7 +387,9 @@ test("in Arena the player collects orbs, grows, and pays for dashes", async ({ p
   await expect.poll(async () => (await state(page)).score).toBe(10);
   await page.mouse.up();
   await page.keyboard.press("Shift");
-  await expect.poll(async () => (await look()).orbs).toBeLessThan(120);
+  await expect(page.locator("#dash-text")).toHaveText("Dash");
+  expect((await look()).orbs).toBeGreaterThanOrEqual(126);
+  await expect(page.locator("#dash-text")).toHaveText("Dash ready");
 });
 
 test("Arena keeps its own high score, and a new life starts small", async ({ page }) => {

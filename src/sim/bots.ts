@@ -127,7 +127,7 @@ function think(sim: Simulation, bot: Survivor, brain: Brain, random: () => numbe
   if (brain.detourMs > 0) [x, y] = [-y + x * 0.2, x + y * 0.2];
   brain.heading = steer(sim, bot, Math.atan2(y, x));
 
-  if (danger > 1.1 && bot.health < bot.maxHealth * 0.7 && bot.orbs > bot.dashCost * 3 && random() < 0.3) {
+  if (danger > 1.1 && bot.health < bot.maxHealth * 0.7 && random() < 0.3) {
     sim.dash(brain.heading.x, brain.heading.y, bot);
   }
   pickWeapon(sim, bot, brain, random);

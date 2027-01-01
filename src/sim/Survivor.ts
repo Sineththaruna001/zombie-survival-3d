@@ -1,5 +1,5 @@
 import {
-  ARENA, CHARACTER_ORDER, PERKS, PLAYER, WEAPON_ORDER, WEAPONS,
+  CHARACTER_ORDER, PLAYER, WEAPON_ORDER, WEAPONS,
   type CharacterId, type GameMode, type PerkId, type WeaponId
 } from "../config/gameConfig";
 import type { Brain } from "./bots";
@@ -85,13 +85,6 @@ export class Survivor implements Point {
   /** The magazine of the weapon in hand. */
   get magazine(): Magazine {
     return this.magazines[this.weapon];
-  }
-
-  /** Orbs a dash costs. Always 0 outside Arena. */
-  get dashCost(): number {
-    if (this.mode !== "arena") return 0;
-    const cost = ARENA.dashCost + this.level - 1;
-    return Math.max(1, Math.round(cost * (1 - this.perks.dash * PERKS.dash.amount)));
   }
 
   /** Starts a new life with nothing but the first weapon. */

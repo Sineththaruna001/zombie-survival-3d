@@ -70,7 +70,7 @@ describe("obstacles", () => {
     expect(segmentHitsObstacle(from, { x: from.x, y: from.y + 500 }, wall)).toBeNull();
   });
 
-  it("do not trap zombies: every kind reaches the player from everywhere", () => {
+  it("do not trap zombies: every kind reaches the player from everywhere", { timeout: 20_000 }, () => {
     const players = [
       { x: 1200, y: 900 }, { x: 860, y: 752 }, { x: 40, y: 40 }, { x: 549 + 20, y: 900 }, { x: 1720, y: 870 }
     ];

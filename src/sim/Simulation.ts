@@ -208,7 +208,6 @@ export class Simulation {
   get perkChoices(): PerkId[] { return this.player.perkChoices; }
   get powerUps(): Survivor["powerUps"] { return this.player.powerUps; }
   get score(): ScoreSystem { return this.player.score; }
-  get dashCost(): number { return this.player.dashCost; }
 
   /** Everyone, from most to fewest orbs. The dead come last. */
   get ranking(): Survivor[] {
@@ -281,7 +280,6 @@ export class Simulation {
   }
 
   private dashCooldown(survivor: Survivor): number {
-    if (this.mode === "arena") return ARENA.dashCooldownMs;
     return DASH.cooldownMs * (1 - survivor.perks.dash * PERKS.dash.amount);
   }
 
@@ -346,9 +344,7 @@ export class Simulation {
 
   /** Dashes in the movement direction, or straight back from the aim when standing still. */
   dash(moveX: number, moveY: number, survivor = this.player): void {
-    const cost = survivor.dashCost;
-    if (this.isOver || !survivor.isAlive || survivor.dashCooldownMs > 0 || survivor.orbs < cost) return;
-    this.setOrbs(survivor, survivor.orbs - cost);
+    if (this.isOver || !survivor.isAlive || survivor.dashCooldownMs > 0) return;
     const length = Math.hypot(moveX, moveY);
     survivor.dashX = length > 0 ? moveX / length : -Math.cos(survivor.angle);
     survivor.dashY = length > 0 ? moveY / length : -Math.sin(survivor.angle);

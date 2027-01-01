@@ -22,7 +22,7 @@ Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look differ
 - **Arena:** a map three times as big, with 8 computer rivals (marked "bot") and zombies that never stop coming.
   Zombies drop glowing orbs that slide to you when you are close, and orbs raise your level (up to 20). Each level
   makes you bigger, stronger and tougher, but also slower and easier to hit, and brings an upgrade to choose with
-  Q, E or F while you fight. Dashing costs orbs. Whoever dies leaves most of their orbs for the others, and starts
+  Q, E or F while you fight. Whoever dies leaves most of their orbs for the others, and starts
   again in the same game. The leaderboard counts orbs.
 - **Online:** the same Arena with up to 12 people. Bots take the free places. It needs the game server, see below.
 
@@ -32,7 +32,7 @@ Choose a mode, then a character: Alan, Nora, Hazmat or Striker. They look differ
 | Mouse / left button | Aim / shoot (hold to keep firing) |
 | 1-4 / mouse wheel | Switch weapon |
 | Space | Jump over barricades and spit, and shoot over barricades (zombies and explosions still hurt) |
-| Shift | Dash (cannot be hurt while dashing; costs orbs in Arena) |
+| Shift | Dash (cannot be hurt while dashing, then wait 2.5 seconds) |
 | R | Reload |
 | Q / E / F | Choose an upgrade in Arena |
 | P or Esc | Pause (an online game goes on) |

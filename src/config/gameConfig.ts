@@ -98,8 +98,6 @@ export const PERKS: Record<PerkId, { name: string; description: string; maxRank:
   dash: { name: "Adrenaline", description: "20% shorter dash cooldown", maxRank: 3, amount: 0.2 }
 };
 
-/** Arena dashes cost orbs instead of time. */
-export const ARENA_DASH_PERK = "20% cheaper dashes";
 
 export const PERK_CHOICES = 3;
 /** Short immunity after choosing a perk, to find your bearings again. */
@@ -292,10 +290,6 @@ export const ARENA = {
   slowerPerLevel: 0.015,
   /** Healed when reaching a level for the first time in a run. */
   levelUpHeal: 20,
-  /** Orbs spent on a dash at level 1. It costs one more at each level. */
-  dashCost: 3,
-  /** Pause between dashes, so players with many orbs cannot stay unhurt forever. */
-  dashCooldownMs: 500,
   /** Computer rivals in a game alone. Online they fill the places nobody has taken. */
   bots: 8,
   /** Rivals start with up to this many extra orbs. */

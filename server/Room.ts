@@ -140,7 +140,11 @@ export class Room {
       this.announce();
     } else if (message.t === "act") {
       const { act } = message;
-      if (act.a === "dash") sim.dash(act.x, act.y, survivor);
+      if (act.a === "dash") {
+        // Messages travel at uneven speed, so a dash at the right moment can seem a little early here.
+        if (survivor.dashCooldownMs < 150) survivor.dashCooldownMs = 0;
+        sim.dash(act.x, act.y, survivor);
+      }
       else if (act.a === "jump") sim.jump(survivor);
       else if (act.a === "reload") sim.reload(survivor);
       else if (act.a === "weapon") sim.selectWeapon(act.id, survivor);
